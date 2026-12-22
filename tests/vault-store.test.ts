@@ -25,7 +25,7 @@ describe('VaultStore', () => {
 
     store.lockVault();
     expect(() => store.getSecret(saved.id)).toThrow();
-    expect(() => store.unlockVault('wrong-pass')).toThrow('Invalid master password');
+    expect(() => store.unlockVault('wrong-pass')).toThrow('Senha mestra inválida');
 
     const reopened = new VaultStore(tempDir, true);
     reopened.unlockVault('MasterPass#2026');

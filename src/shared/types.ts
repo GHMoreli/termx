@@ -213,9 +213,13 @@ export interface VncProxyInfo {
   port: number;
 }
 
+export type VaultProtectionMode = 'dpapi' | 'master' | 'uninitialized';
+
 export interface VaultStatus {
   initialized: boolean;
   unlocked: boolean;
+  mode: VaultProtectionMode;
+  dpapiAvailable: boolean;
   portableMode: boolean;
   dataDir: string;
 }

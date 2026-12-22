@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Activity,
   ChevronDown,
   ChevronUp,
   Download,
   Eraser,
   RotateCcw,
   Search,
+  UserCog,
   X,
   ZoomIn,
   ZoomOut
@@ -17,6 +19,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { useAppStore, type TerminalTab } from '../../store/useAppStore';
 import { highlightTerminalOutput } from '../../utils/syntax-highlighter';
 import { resolveTerminalTheme } from '../../utils/terminal-themes';
+import { RemoteMetricsStrip } from './RemoteMetricsStrip';
 
 interface Props {
   tab: TerminalTab;
@@ -36,6 +39,9 @@ export function TerminalPane({ tab, isActive }: Props) {
   const sendTerminalInput = useAppStore((s) => s.sendTerminalInput);
   const notifyTerminalCwd = useAppStore((s) => s.notifyTerminalCwd);
   const reconnectTab = useAppStore((s) => s.reconnectTab);
+  const openConnectAsPrompt = useAppStore((s) => s.openConnectAsPrompt);
+  const metrics = useAppStore((s) => s.metricsByConnection[tab.id]);
+  const metricsHistory = useAppStore((s) => s.metricsHistoryByConnection[tab.id] ?? []);
   const updateSettings = useAppStore((s) => s.updateSettings);
   const addToast = useAppStore((s) => s.addToast);
 
@@ -43,6 +49,7 @@ export function TerminalPane({ tab, isActive }: Props) {
   const [searchQuery, setSearchQuery] = useState('');
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [useRegex, setUseRegex] = useState(false);
+  const [showMetrics, setShowMetrics] = useState(true);
 
   const profileRef = useRef(tab.syntaxProfile);
   profileRef.current = tab.syntaxProfile;
@@ -285,6 +292,26 @@ export function TerminalPane({ tab, isActive }: Props) {
         </div>
 
         <div className="flex items-center gap-0.5">
+          {metrics && (
+            <button
+              onClick={() => setShowMetrics((v) => !v)}
+              title={showMetrics ? 'Ocultar métricas remotas' : 'Exibir métricas remotas'}
+              aria-label="Alternar métricas remotas"
+              className={`rounded p-1 hover:bg-hover hover:text-fg-primary ${showMetrics ? 'text-accent-text' : ''}`}
+            >
+              <Activity className="h-3 w-3" />
+            </button>
+          )}
+          {tab.session && ['ssh', 'scp', 'telnet', 'rlogin', 'rsh'].includes(tab.protocol) && (
+            <button
+              onClick={() => openConnectAsPrompt(tab.session!, tab.paneIndex)}
+              title="Trocar usuário / conectar como..."
+              aria-label="Trocar usuário"
+              className="rounded p-1 hover:bg-hover hover:text-fg-primary"
+            >
+              <UserCog className="h-3 w-3" />
+            </button>
+          )}
           <button
             onClick={() => setSearchOpen((v) => !v)}
             title="Buscar no terminal (Ctrl+Shift+F)"
@@ -335,6 +362,10 @@ export function TerminalPane({ tab, isActive }: Props) {
           </button>
         </div>
       </div>
+
+      {showMetrics && metrics && (
+        <RemoteMetricsStrip metrics={metrics} history={metricsHistory} />
+      )}
 
       {tab.errorMessage && (
         <div className="flex items-center justify-between border-b border-danger-border bg-danger-bg px-3 py-1 text-[11px] text-danger-text">

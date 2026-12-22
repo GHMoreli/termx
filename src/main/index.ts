@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { app, BrowserWindow, dialog, shell } from 'electron';
+import { app, BrowserWindow, dialog, safeStorage, shell } from 'electron';
 import { registerIpcHandlers } from './ipc/register-handlers';
 import { CustomizerService } from './services/customizer-service';
 import { DaemonManager } from './services/daemon-manager';
@@ -17,7 +17,7 @@ import { SshManager } from './services/ssh-manager';
 import { ensureSubDirs, resolveStorageLocation } from './services/storage-paths';
 import { TelnetManager } from './services/telnet-manager';
 import { TunnelManager } from './services/tunnel-manager';
-import { VaultStore } from './services/vault-store';
+import { VaultStore, type DpapiCryptoAdapter } from './services/vault-store';
 import { VncProxyManager } from './services/vnc-proxy';
 import { X11Manager } from './services/x11-manager';
 
@@ -145,7 +145,12 @@ if (gotSingleInstanceLock) {
   app.whenReady().then(() => {
   const storage = resolveStorageLocation(app.getPath('userData'));
   const subDirs = ensureSubDirs(storage.dataDir);
-  const vault = new VaultStore(storage.dataDir, storage.portableMode);
+  const dpapiAdapter: DpapiCryptoAdapter = {
+    isAvailable: () => safeStorage.isEncryptionAvailable(),
+    encrypt: (plain) => safeStorage.encryptString(plain).toString('base64'),
+    decrypt: (cipherBase64) => safeStorage.decryptString(Buffer.from(cipherBase64, 'base64'))
+  };
+  const vault = new VaultStore(storage.dataDir, storage.portableMode, dpapiAdapter);
   const pluginManager = new PluginManager(storage.dataDir);
   x11Manager = new X11Manager(storage.dataDir);
   const customizer = new CustomizerService(storage.dataDir);

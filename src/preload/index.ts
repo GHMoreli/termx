@@ -122,8 +122,8 @@ const api = {
     ipcRenderer.invoke(IPC.SFTP_CREATE_FILE, { connectionId, remotePath }),
   sftpChmod: (connectionId: string, remotePath: string, modeOctal: string) =>
     ipcRenderer.invoke(IPC.SFTP_CHMOD, { connectionId, remotePath, modeOctal }),
-  sftpRename: (connectionId: string, oldPath: string, newPath: string) =>
-    ipcRenderer.invoke(IPC.SFTP_RENAME, { connectionId, oldPath, newPath }),
+  sftpRename: (connectionId: string, oldPath: string, newPath: string, overwrite?: boolean) =>
+    ipcRenderer.invoke(IPC.SFTP_RENAME, { connectionId, oldPath, newPath, overwrite }),
   sftpRemove: (connectionId: string, remotePath: string, isDir: boolean) =>
     ipcRenderer.invoke(IPC.SFTP_REMOVE, { connectionId, remotePath, isDir }),
   sftpUpload: (connectionId: string, localPath: string, remotePath: string) =>
@@ -167,6 +167,7 @@ const api = {
   vaultLock: () => ipcRenderer.invoke(IPC.VAULT_LOCK),
   vaultChangePassword: (oldPw: string, newPw: string) =>
     ipcRenderer.invoke(IPC.VAULT_CHANGE_PASSWORD, { oldPw, newPw }),
+  vaultDisableMaster: (currentPw: string) => ipcRenderer.invoke(IPC.VAULT_DISABLE_MASTER, currentPw),
   vaultListCredentials: () => ipcRenderer.invoke(IPC.VAULT_LIST_CREDENTIALS),
   vaultSaveCredential: (id: string | undefined, label: string, username: string, secret: string) =>
     ipcRenderer.invoke(IPC.VAULT_SAVE_CREDENTIAL, { id, label, username, secret }),

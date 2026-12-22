@@ -11,13 +11,12 @@ import {
   Radio,
   RefreshCw,
   Send,
-  Server,
   Terminal,
-  Usb,
   X
 } from 'lucide-react';
 import type { SessionProtocol } from '../../../shared/types';
 import { useAppStore, type EditorTab, type TerminalTab, type WorkspaceTab } from '../../store/useAppStore';
+import { PROTOCOL_META } from '../../utils/protocol-meta';
 import { DiffToolTab } from './DiffToolTab';
 import { FtpBrowserTab } from './FtpBrowserTab';
 import { ImageViewerTab } from './ImageViewerTab';
@@ -30,19 +29,28 @@ function TabIcon({ tab }: { tab: WorkspaceTab }) {
   const cls = 'h-3.5 w-3.5 shrink-0 text-fg-muted';
   switch (tab.kind) {
     case 'editor':
-      return <FileCode2 className={cls} />;
-    case 'vnc':
-      return <Monitor className={cls} />;
-    case 'ftp':
-      return <FolderOpen className={cls} />;
-    case 'web':
-      return <Globe className={cls} />;
+      return <FileCode2 className="h-3.5 w-3.5 shrink-0 text-proto-ssh-fg" />;
+    case 'vnc': {
+      const VncIcon = PROTOCOL_META.vnc.icon;
+      return <VncIcon className={`h-3.5 w-3.5 shrink-0 ${PROTOCOL_META.vnc.iconClass}`} />;
+    }
+    case 'ftp': {
+      const FtpIcon = PROTOCOL_META.ftp.icon;
+      return <FtpIcon className={`h-3.5 w-3.5 shrink-0 ${PROTOCOL_META.ftp.iconClass}`} />;
+    }
+    case 'web': {
+      const WebIcon = PROTOCOL_META.web.icon;
+      return <WebIcon className={`h-3.5 w-3.5 shrink-0 ${PROTOCOL_META.web.iconClass}`} />;
+    }
     case 'diff':
       return <FileDiff className={cls} />;
     case 'image':
       return <ImageIcon className={cls} />;
-    default:
-      return tab.protocol === 'local' ? <Terminal className={cls} /> : <Server className={cls} />;
+    default: {
+      const meta = PROTOCOL_META[tab.protocol] ?? PROTOCOL_META.ssh;
+      const Icon = meta.icon;
+      return <Icon className={`h-3.5 w-3.5 shrink-0 ${meta.iconClass}`} />;
+    }
   }
 }
 
@@ -65,16 +73,7 @@ function TabContent({ tab, active }: { tab: WorkspaceTab; active: boolean }) {
   }
 }
 
-const PROTOCOL_QUICK_ACTIONS: Array<{ protocol: SessionProtocol; label: string; icon: typeof Server }> = [
-  { protocol: 'ssh', label: 'SSH', icon: Server },
-  { protocol: 'rdp', label: 'RDP', icon: Monitor },
-  { protocol: 'vnc', label: 'VNC', icon: Monitor },
-  { protocol: 'scp', label: 'SCP', icon: FolderOpen },
-  { protocol: 'ftp', label: 'FTP', icon: FolderOpen },
-  { protocol: 'serial', label: 'Serial', icon: Usb },
-  { protocol: 'telnet', label: 'Telnet', icon: Terminal },
-  { protocol: 'web', label: 'Web', icon: Globe }
-];
+const PROTOCOL_QUICK_ACTIONS: SessionProtocol[] = ['ssh', 'rdp', 'vnc', 'scp', 'ftp', 'serial', 'telnet', 'web'];
 
 function StartView({ paneIndex }: { paneIndex: number }) {
   const {
@@ -140,16 +139,20 @@ function StartView({ paneIndex }: { paneIndex: number }) {
 
         {/* Protocol quick-launch strip */}
         <div className="flex flex-wrap items-center gap-1.5">
-          {PROTOCOL_QUICK_ACTIONS.map(({ protocol, label, icon: Icon }) => (
-            <button
-              key={protocol}
-              onClick={() => openSessionModal(null, null, protocol)}
-              className="flex items-center gap-1.5 rounded-[5px] border border-border-subtle bg-surface px-2.5 py-1.5 text-[11px] font-medium text-fg-secondary transition-colors hover:border-border-default hover:bg-hover hover:text-fg-primary"
-            >
-              <Icon className="h-3 w-3 text-fg-muted" />
-              <span>{label}</span>
-            </button>
-          ))}
+          {PROTOCOL_QUICK_ACTIONS.map((protocol) => {
+            const meta = PROTOCOL_META[protocol];
+            const Icon = meta.icon;
+            return (
+              <button
+                key={protocol}
+                onClick={() => openSessionModal(null, null, protocol)}
+                className={`flex items-center gap-1.5 rounded-[5px] border border-border-subtle px-2.5 py-1.5 text-[11px] font-medium transition-opacity hover:opacity-90 ${meta.badgeClass}`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{meta.shortLabel}</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Asymmetric 2-column content */}
@@ -176,25 +179,34 @@ function StartView({ paneIndex }: { paneIndex: number }) {
               </div>
             ) : (
               <div className="divide-y divide-border-subtle overflow-hidden rounded-[6px] border border-border-subtle bg-surface">
-                {recent.map((s) => (
-                  <button
-                    key={s.id}
-                    onClick={() => void openSession(s, paneIndex)}
-                    className="flex w-full items-center justify-between px-3 py-2 text-left text-[12px] transition-colors hover:bg-hover"
-                  >
-                    <div className="min-w-0">
-                      <div className="truncate font-medium text-fg-primary">{s.name}</div>
-                      {(s.host || s.serialPort || s.webUrl) && (
-                        <div className="truncate font-mono text-[10px] text-fg-muted">
-                          {s.host ? `${s.username ? `${s.username}@` : ''}${s.host}${s.port ? `:${s.port}` : ''}` : s.serialPort || s.webUrl}
+                {recent.map((s) => {
+                  const meta = PROTOCOL_META[s.protocol];
+                  const Icon = meta.icon;
+                  return (
+                    <button
+                      key={s.id}
+                      onClick={() => void openSession(s, paneIndex)}
+                      className="flex w-full items-center justify-between px-3 py-2 text-left text-[12px] transition-colors hover:bg-hover"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] ${meta.badgeClass}`}>
+                          <Icon className="h-3.5 w-3.5" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-fg-primary">{s.name}</div>
+                          {(s.host || s.serialPort || s.webUrl) && (
+                            <div className="truncate font-mono text-[10px] text-fg-muted">
+                              {s.host ? `${s.username ? `${s.username}@` : ''}${s.host}${s.port ? `:${s.port}` : ''}` : s.serialPort || s.webUrl}
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
-                    <span className="ml-3 shrink-0 rounded bg-elevated px-1.5 py-0.5 font-mono text-[10px] uppercase text-fg-secondary">
-                      {s.protocol}
-                    </span>
-                  </button>
-                ))}
+                      </div>
+                      <span className={`ml-3 shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase ${meta.badgeClass}`}>
+                        {meta.shortLabel}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </section>

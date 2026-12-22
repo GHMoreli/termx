@@ -1,14 +1,19 @@
 import { useEffect, useState, type DragEvent } from 'react';
 import {
   ArrowUp,
+  ChevronRight,
   Download,
   Edit3,
+  File,
+  FileArchive,
+  FileCode2,
   FilePlus2,
   FileText,
   Folder,
   FolderPlus,
   Image as ImageIcon,
   Link2,
+  PencilLine,
   RefreshCw,
   Shield,
   Trash2,
@@ -16,6 +21,8 @@ import {
 } from 'lucide-react';
 import type { SftpEntry } from '../../../shared/types';
 import { useAppStore, type TerminalTab } from '../../store/useAppStore';
+
+const EXISTS_PREFIX = 'SFTP_TARGET_EXISTS:';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -27,12 +34,34 @@ function isImageFile(name: string): boolean {
   return /\.(png|jpe?g|gif|webp|bmp|svg|ico)$/i.test(name);
 }
 
+function EntryIcon({ entry }: { entry: SftpEntry }) {
+  if (entry.isDir) return <Folder className="h-3.5 w-3.5 shrink-0 text-status-warn" />;
+  const lower = entry.name.toLowerCase();
+  if (isImageFile(lower)) return <ImageIcon className="h-3.5 w-3.5 shrink-0 text-proto-desktop-fg" />;
+  if (/\.(ts|tsx|js|jsx|mjs|py|sh|bash|zsh|json|yml|yaml|toml|ini|conf|xml|html|css|sql|go|rs)$/.test(lower)) {
+    return <FileCode2 className="h-3.5 w-3.5 shrink-0 text-proto-ssh-fg" />;
+  }
+  if (/\.(zip|tar|gz|tgz|bz2|xz|7z|rar)$/.test(lower)) {
+    return <FileArchive className="h-3.5 w-3.5 shrink-0 text-proto-file-fg" />;
+  }
+  if (/\.(log|txt|md|csv)$/.test(lower)) {
+    return <FileText className="h-3.5 w-3.5 shrink-0 text-fg-secondary" />;
+  }
+  return <File className="h-3.5 w-3.5 shrink-0 text-fg-muted" />;
+}
+
 type InlineAction =
   | { kind: 'mkdir' }
   | { kind: 'newfile' }
   | { kind: 'rename'; entry: SftpEntry }
   | { kind: 'chmod'; entry: SftpEntry }
   | null;
+
+interface OverwriteConfirm {
+  oldPath: string;
+  newPath: string;
+  targetName: string;
+}
 
 export function SftpBrowser() {
   const {
@@ -62,12 +91,14 @@ export function SftpBrowser() {
     connectedSshTabs.find((t) => t.id === selectedConnId) ?? activeTab ?? connectedSshTabs[0];
 
   const [currentPath, setCurrentPath] = useState('.');
+  const [editingPath, setEditingPath] = useState(false);
   const [entries, setEntries] = useState<SftpEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [inlineAction, setInlineAction] = useState<InlineAction>(null);
   const [inlineValue, setInlineValue] = useState('');
+  const [overwriteConfirm, setOverwriteConfirm] = useState<OverwriteConfirm | null>(null);
   const [confirmDeletePath, setConfirmDeletePath] = useState<string | null>(null);
 
   const loadDir = async (connId: string, path: string) => {
@@ -127,6 +158,9 @@ export function SftpBrowser() {
 
   const parentPath = currentPath === '/' ? '/' : currentPath.replace(/\/[^/]+\/?$/, '') || '/';
   const joinPath = (name: string) => (currentPath === '/' ? `/${name}` : `${currentPath}/${name}`);
+  const pathSegments = currentPath.startsWith('/')
+    ? currentPath.split('/').filter(Boolean)
+    : [];
 
   const commitInlineAction = async () => {
     if (!inlineAction) return;
@@ -143,7 +177,21 @@ export function SftpBrowser() {
       } else if (inlineAction.kind === 'rename') {
         const dir = inlineAction.entry.path.replace(/\/[^/]+$/, '') || '/';
         const nextPath = dir === '/' ? `/${val}` : `${dir}/${val}`;
-        await window.termx.sftpRename(activeSsh.id, inlineAction.entry.path, nextPath);
+        try {
+          await window.termx.sftpRename(activeSsh.id, inlineAction.entry.path, nextPath, false);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (msg.includes(EXISTS_PREFIX)) {
+            setOverwriteConfirm({
+              oldPath: inlineAction.entry.path,
+              newPath: nextPath,
+              targetName: val
+            });
+            setInlineAction(null);
+            return;
+          }
+          throw err;
+        }
       } else if (inlineAction.kind === 'chmod') {
         await window.termx.sftpChmod(activeSsh.id, inlineAction.entry.path, val);
       }
@@ -152,6 +200,24 @@ export function SftpBrowser() {
       await loadDir(activeSsh.id, currentPath);
     } catch (err) {
       addToast('error', err instanceof Error ? err.message : 'Operação falhou');
+    }
+  };
+
+  const confirmOverwrite = async () => {
+    if (!overwriteConfirm) return;
+    try {
+      await window.termx.sftpRename(
+        activeSsh.id,
+        overwriteConfirm.oldPath,
+        overwriteConfirm.newPath,
+        true
+      );
+      addToast('success', `Arquivo substituído: ${overwriteConfirm.targetName}`);
+      setOverwriteConfirm(null);
+      await loadDir(activeSsh.id, currentPath);
+    } catch (err) {
+      addToast('error', err instanceof Error ? err.message : 'Falha ao sobrescrever destino');
+      setOverwriteConfirm(null);
     }
   };
 
@@ -263,14 +329,55 @@ export function SftpBrowser() {
           </div>
         </div>
 
-        <input
-          value={currentPath}
-          onChange={(e) => setCurrentPath(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') void loadDir(activeSsh.id, currentPath);
-          }}
-          className="surface-input py-1 font-mono text-[11px]"
-        />
+        {/* Clickable Breadcrumbs or Raw Path Edit */}
+        {editingPath || !currentPath.startsWith('/') ? (
+          <input
+            autoFocus={editingPath}
+            value={currentPath}
+            onChange={(e) => setCurrentPath(e.target.value)}
+            onBlur={() => setEditingPath(false)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                setEditingPath(false);
+                void loadDir(activeSsh.id, currentPath);
+              }
+              if (e.key === 'Escape') setEditingPath(false);
+            }}
+            className="surface-input py-1 font-mono text-[11px]"
+          />
+        ) : (
+          <div className="flex items-center justify-between gap-1 rounded-[5px] border border-border-default bg-canvas px-1.5 py-1 text-[11px]">
+            <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto font-mono">
+              <button
+                onClick={() => void loadDir(activeSsh.id, '/')}
+                className="shrink-0 rounded px-1 text-fg-secondary hover:bg-hover hover:text-fg-primary"
+              >
+                /
+              </button>
+              {pathSegments.map((seg, idx) => {
+                const segPath = '/' + pathSegments.slice(0, idx + 1).join('/');
+                return (
+                  <span key={segPath} className="flex shrink-0 items-center">
+                    <ChevronRight className="h-3 w-3 text-fg-muted" />
+                    <button
+                      onClick={() => void loadDir(activeSsh.id, segPath)}
+                      className="rounded px-1 text-fg-primary hover:bg-hover"
+                    >
+                      {seg}
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
+            <button
+              onClick={() => setEditingPath(true)}
+              title="Editar caminho manualmente"
+              className="shrink-0 rounded p-0.5 text-fg-muted hover:bg-hover hover:text-fg-primary"
+            >
+              <PencilLine className="h-3 w-3" />
+            </button>
+          </div>
+        )}
 
         <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-fg-secondary">
           <input
@@ -282,6 +389,28 @@ export function SftpBrowser() {
           <Link2 className="h-3 w-3" />
           <span>Acompanhar pasta do terminal</span>
         </label>
+
+        {overwriteConfirm && (
+          <div className="space-y-1.5 rounded-[5px] border border-status-warn-border bg-status-warn-bg p-2 text-[11px] text-status-warn-text">
+            <div>
+              <strong>{overwriteConfirm.targetName}</strong> já existe. Deseja sobrescrever?
+            </div>
+            <div className="flex justify-end gap-1.5">
+              <button
+                onClick={() => setOverwriteConfirm(null)}
+                className="btn-secondary py-0.5 text-[10px]"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={() => void confirmOverwrite()}
+                className="btn-danger py-0.5 text-[10px]"
+              >
+                Sobrescrever
+              </button>
+            </div>
+          </div>
+        )}
 
         {inlineAction && (
           <div className="flex items-center gap-1 pt-0.5">
@@ -341,13 +470,7 @@ export function SftpBrowser() {
               className="density-row group flex cursor-pointer items-center justify-between rounded-[4px] px-2 text-[12px] hover:bg-hover"
             >
               <div className="flex min-w-0 items-center gap-2">
-                {entry.isDir ? (
-                  <Folder className="h-3.5 w-3.5 shrink-0 text-status-warn" />
-                ) : isImageFile(entry.name) ? (
-                  <ImageIcon className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
-                ) : (
-                  <FileText className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
-                )}
+                <EntryIcon entry={entry} />
                 <div className="min-w-0">
                   <div className="truncate text-fg-primary">{entry.name}</div>
                   <div className="font-mono text-[10px] text-fg-muted tabular-nums">
@@ -361,9 +484,13 @@ export function SftpBrowser() {
                   <button
                     onClick={async (e) => {
                       e.stopPropagation();
-                      await window.termx.sftpRemove(activeSsh.id, entry.path, entry.isDir);
-                      setConfirmDeletePath(null);
-                      await loadDir(activeSsh.id, currentPath);
+                      try {
+                        await window.termx.sftpRemove(activeSsh.id, entry.path, entry.isDir);
+                        setConfirmDeletePath(null);
+                        await loadDir(activeSsh.id, currentPath);
+                      } catch (err) {
+                        addToast('error', err instanceof Error ? err.message : 'Erro ao excluir');
+                      }
                     }}
                     className="rounded bg-danger-bg px-1.5 py-0.5 text-[10px] font-medium text-danger-text"
                   >
@@ -425,16 +552,27 @@ export function SftpBrowser() {
 
       <div className="border-t border-border-subtle bg-canvas px-2.5 py-1.5 text-[10px] text-fg-muted">
         <div>Duplo clique abre texto/imagem · Arraste para enviar</div>
-        {sftpTransfers.slice(-2).map((t) => (
-          <div key={t.transferId} className="mt-1 flex items-center justify-between text-fg-secondary tabular-nums">
-            <span className="truncate">
-              {t.direction === 'upload' ? '↑' : '↓'} {t.fileName}
-            </span>
-            <span className={t.error ? 'text-status-err' : 'text-status-ok'}>
-              {t.error ? 'Erro' : t.done ? 'OK' : `${Math.round((t.transferred / Math.max(1, t.total)) * 100)}%`}
-            </span>
-          </div>
-        ))}
+        {sftpTransfers.slice(-2).map((t) => {
+          const pct = t.done ? 100 : Math.min(100, Math.round((t.transferred / Math.max(1, t.total)) * 100));
+          return (
+            <div key={t.transferId} className="mt-1.5 space-y-0.5 tabular-nums">
+              <div className="flex items-center justify-between text-fg-secondary">
+                <span className="truncate">
+                  {t.direction === 'upload' ? '↑' : '↓'} {t.fileName}
+                </span>
+                <span className={t.error ? 'text-status-err' : 'text-status-ok'}>
+                  {t.error ? 'Erro' : t.done ? 'OK' : `${pct}%`}
+                </span>
+              </div>
+              <div className="h-1 w-full overflow-hidden rounded-full bg-active">
+                <div
+                  className={`h-full rounded-full transition-all duration-200 ${t.error ? 'bg-status-err' : 'bg-accent'}`}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

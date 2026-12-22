@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -7,19 +7,17 @@ import {
   Edit3,
   Folder,
   FolderPlus,
-  Globe,
-  Monitor,
+  KeyRound,
   Plus,
   RefreshCw,
   Search,
-  Server,
-  Terminal,
   Trash2,
   Upload,
-  Usb
+  UserCog
 } from 'lucide-react';
 import type { SessionConfig, SessionFolder } from '../../../shared/types';
 import { useAppStore } from '../../store/useAppStore';
+import { PROTOCOL_META } from '../../utils/protocol-meta';
 
 type ProtocolFilter = 'all' | 'ssh' | 'desktop' | 'serial' | 'webftp' | 'local';
 
@@ -41,32 +39,20 @@ function matchesProtocolFilter(session: SessionConfig, filter: ProtocolFilter): 
   return session.protocol === 'local';
 }
 
-function ProtocolIcon({ protocol }: { protocol: SessionConfig['protocol'] }) {
-  const cls = 'h-3.5 w-3.5 shrink-0 text-fg-muted';
-  switch (protocol) {
-    case 'local':
-      return <Terminal className={cls} />;
-    case 'rdp':
-    case 'vnc':
-    case 'xdmcp':
-      return <Monitor className={cls} />;
-    case 'ftp':
-      return <Folder className={cls} />;
-    case 'web':
-      return <Globe className={cls} />;
-    case 'serial':
-      return <Usb className={cls} />;
-    default:
-      return <Server className={cls} />;
-  }
+interface ContextMenuState {
+  session: SessionConfig;
+  x: number;
+  y: number;
 }
 
 export function SessionTree() {
   const {
     folders,
     sessions,
+    credentials,
     openSessionModal,
     openSession,
+    openConnectAsPrompt,
     openQuickConnect,
     runAutoImport,
     refreshCollections,
@@ -80,6 +66,21 @@ export function SessionTree() {
   const [newFolderParent, setNewFolderParent] = useState<string | null | undefined>(undefined);
   const [newFolderName, setNewFolderName] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setContextMenu(null);
+    };
+    window.addEventListener('click', close);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [contextMenu]);
 
   const normalized = filter.trim().toLowerCase();
 
@@ -134,18 +135,38 @@ export function SessionTree() {
     if (res.exported) addToast('success', 'Sessões exportadas');
   };
 
+  const canSwitchUser = (session: SessionConfig) =>
+    ['ssh', 'scp', 'ftp', 'telnet', 'rlogin', 'rsh'].includes(session.protocol);
+
   const renderSessionRow = (session: SessionConfig) => {
     const confirming = confirmDeleteId === session.id;
+    const meta = PROTOCOL_META[session.protocol];
+    const Icon = meta.icon;
     return (
       <div
         key={session.id}
         onDoubleClick={() => void openSession(session)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setContextMenu({ session, x: e.clientX, y: e.clientY });
+        }}
         className="density-row group flex cursor-pointer items-center justify-between rounded-[4px] px-2 text-[12px] hover:bg-hover"
       >
         <div className="flex min-w-0 items-center gap-2">
-          <ProtocolIcon protocol={session.protocol} />
+          <span
+            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] ${meta.badgeClass}`}
+            title={meta.shortLabel}
+          >
+            <Icon className="h-3.5 w-3.5" />
+          </span>
           <div className="min-w-0">
-            <div className="truncate font-medium text-fg-primary">{session.name}</div>
+            <div className="flex items-center gap-1.5">
+              <span className="truncate font-medium text-fg-primary">{session.name}</span>
+              {session.credentialId && (
+                <KeyRound className="h-2.5 w-2.5 shrink-0 text-status-ok" aria-label="Credencial salva" />
+              )}
+            </div>
             <div className="truncate text-[10px] text-fg-muted tabular-nums">
               {session.protocol === 'local'
                 ? session.localShell || 'pwsh'
@@ -153,7 +174,7 @@ export function SessionTree() {
                   ? `${session.serialPort} · ${session.serialBaudRate || 115200}`
                   : session.protocol === 'web'
                     ? session.webUrl
-                    : `${session.protocol.toUpperCase()} · ${session.username ? `${session.username}@` : ''}${session.host}:${session.port ?? ''}`}
+                    : `${meta.shortLabel} · ${session.username ? `${session.username}@` : ''}${session.host}:${session.port ?? ''}`}
             </div>
           </div>
         </div>
@@ -171,6 +192,18 @@ export function SessionTree() {
             </button>
           ) : (
             <>
+              {canSwitchUser(session) && (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openConnectAsPrompt(session);
+                  }}
+                  title="Conectar como outro usuário..."
+                  className="rounded p-1 text-fg-secondary hover:bg-active hover:text-fg-primary"
+                >
+                  <UserCog className="h-3 w-3" />
+                </button>
+              )}
               <button
                 onClick={(e) => {
                   e.stopPropagation();
@@ -228,7 +261,7 @@ export function SessionTree() {
             ) : (
               <ChevronDown className="h-3.5 w-3.5 text-fg-muted" />
             )}
-            <Folder className="h-3.5 w-3.5 text-fg-muted" />
+            <Folder className="h-3.5 w-3.5 text-status-warn" />
             <span className="truncate font-medium">{folder.name}</span>
           </div>
           <div className="hidden items-center gap-0.5 group-hover:flex">
@@ -406,6 +439,100 @@ export function SessionTree() {
       <div className="border-t border-border-subtle px-3 py-1.5 text-[11px] text-fg-muted tabular-nums">
         {filteredSessions.length} de {sessions.length} {sessions.length === 1 ? 'sessão' : 'sessões'}
       </div>
+
+      {/* Session Context Menu */}
+      {contextMenu && (
+        <div
+          style={{
+            left: Math.min(contextMenu.x, window.innerWidth - 220),
+            top: Math.min(contextMenu.y, window.innerHeight - 280)
+          }}
+          onClick={(e) => e.stopPropagation()}
+          className="popover-surface fixed z-50 w-52 rounded-[6px] py-1 text-[12px]"
+        >
+          <button
+            onClick={() => {
+              const s = contextMenu.session;
+              setContextMenu(null);
+              void openSession(s);
+            }}
+            className="flex w-full px-3 py-1.5 text-left font-medium text-fg-primary hover:bg-hover"
+          >
+            Conectar
+          </button>
+
+          {canSwitchUser(contextMenu.session) && (
+            <>
+              <button
+                onClick={() => {
+                  const s = contextMenu.session;
+                  setContextMenu(null);
+                  openConnectAsPrompt(s);
+                }}
+                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-hover"
+              >
+                <UserCog className="h-3.5 w-3.5 text-fg-muted" />
+                <span>Conectar como...</span>
+              </button>
+
+              {credentials.length > 0 && (
+                <>
+                  <div className="my-1 border-t border-border-subtle" />
+                  <div className="px-3 py-0.5 text-[10px] font-medium uppercase tracking-wider text-fg-muted">
+                    Usuários salvos
+                  </div>
+                  {credentials.slice(0, 6).map((c) => (
+                    <button
+                      key={c.id}
+                      onClick={() => {
+                        const s = contextMenu.session;
+                        setContextMenu(null);
+                        void openSession(s, undefined, undefined, c.username || s.username, c.id);
+                      }}
+                      className="flex w-full items-center justify-between px-3 py-1 text-left text-[11px] text-fg-secondary hover:bg-hover hover:text-fg-primary"
+                    >
+                      <span className="truncate">{c.label}</span>
+                      <span className="ml-2 shrink-0 font-mono text-[10px] text-fg-muted">{c.username}</span>
+                    </button>
+                  ))}
+                </>
+              )}
+            </>
+          )}
+
+          <div className="my-1 border-t border-border-subtle" />
+          <button
+            onClick={() => {
+              const s = contextMenu.session;
+              setContextMenu(null);
+              openSessionModal(s);
+            }}
+            className="flex w-full px-3 py-1.5 text-left text-fg-primary hover:bg-hover"
+          >
+            Editar sessão
+          </button>
+          <button
+            onClick={() => {
+              const s = contextMenu.session;
+              setContextMenu(null);
+              void handleDuplicate(s);
+            }}
+            className="flex w-full px-3 py-1.5 text-left text-fg-primary hover:bg-hover"
+          >
+            Duplicar
+          </button>
+          <button
+            onClick={() => {
+              const s = contextMenu.session;
+              setContextMenu(null);
+              void handleDeleteSession(s);
+            }}
+            className="flex w-full px-3 py-1.5 text-left text-danger-text hover:bg-danger-bg"
+          >
+            Excluir
+          </button>
+        </div>
+      )}
     </div>
   );
 }

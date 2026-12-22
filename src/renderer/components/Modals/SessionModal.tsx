@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { FolderOpen, RefreshCw, X } from 'lucide-react';
+import { Eye, EyeOff, FolderOpen, RefreshCw, X } from 'lucide-react';
 import type {
   LocalShellType,
   SerialPortInfo,
@@ -10,6 +10,7 @@ import type {
   XdmcpMode
 } from '../../../shared/types';
 import { useAppStore } from '../../store/useAppStore';
+import { PROTOCOL_META, PROTOCOL_ORDER } from '../../utils/protocol-meta';
 
 const DEFAULT_PORTS: Partial<Record<SessionProtocol, number>> = {
   ssh: 22,
@@ -66,6 +67,8 @@ function SessionModalForm() {
     sessions,
     credentials,
     detectedShells,
+    vaultStatus,
+    refreshVault,
     refreshCollections,
     addToast
   } = useAppStore();
@@ -83,6 +86,8 @@ function SessionModalForm() {
   const [authType, setAuthType] = useState<SshAuthType>(e?.authType ?? 'password');
   const [sshBackend, setSshBackend] = useState<SshBackend>(e?.sshBackend ?? 'builtin');
   const [credentialId, setCredentialId] = useState(e?.credentialId ?? '');
+  const [inlinePassword, setInlinePassword] = useState('');
+  const [showInlinePw, setShowInlinePw] = useState(false);
   const [privateKeyPath, setPrivateKeyPath] = useState(e?.privateKeyPath ?? '');
   const [jumpHostId, setJumpHostId] = useState(e?.jumpHostId ?? '');
   const [x11Forwarding, setX11Forwarding] = useState(e?.x11Forwarding ?? false);
@@ -145,6 +150,26 @@ function SessionModalForm() {
       return addToast('error', 'URL deve começar com http:// ou https://');
     }
 
+    let resolvedCredId = credentialId;
+    if (
+      inlinePassword &&
+      ((isSshFamily && authType === 'password') || protocol === 'ftp' || protocol === 'vnc')
+    ) {
+      if (!vaultStatus.unlocked) {
+        addToast('error', 'Desbloqueie o cofre para salvar a nova senha');
+        return;
+      }
+      const credLabel = `${name.trim()} (${username.trim() || protocol})`;
+      const saved = await window.termx.vaultSaveCredential(
+        undefined,
+        credLabel,
+        username.trim(),
+        inlinePassword
+      );
+      resolvedCredId = saved.id;
+      await refreshVault();
+    }
+
     await window.termx.saveSession({
       id: e?.id,
       name: name.trim(),
@@ -157,7 +182,7 @@ function SessionModalForm() {
       username: isNetwork && protocol !== 'vnc' && protocol !== 'xdmcp' ? username.trim() || undefined : undefined,
       authType: isSshFamily ? authType : undefined,
       sshBackend: isSshFamily ? sshBackend : undefined,
-      credentialId: (isSshFamily || protocol === 'ftp' || protocol === 'vnc') && credentialId ? credentialId : undefined,
+      credentialId: (isSshFamily || protocol === 'ftp' || protocol === 'vnc') && resolvedCredId ? resolvedCredId : undefined,
       privateKeyPath: isSshFamily && authType === 'key' ? privateKeyPath.trim() : undefined,
       jumpHostId: isSshFamily && jumpHostId ? jumpHostId : null,
       x11Forwarding: isSshFamily ? x11Forwarding : undefined,
@@ -202,35 +227,47 @@ function SessionModalForm() {
         </div>
 
         <div className="grid max-h-[75vh] gap-3 overflow-y-auto p-4 text-[12px]">
+          <Field label={`Protocolo — ${PROTOCOL_LABELS[protocol]}`}>
+            <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-7">
+              {PROTOCOL_ORDER.map((p) => {
+                const meta = PROTOCOL_META[p];
+                const Icon = meta.icon;
+                const active = protocol === p;
+                return (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => changeProtocol(p)}
+                    title={meta.label}
+                    className={`flex flex-col items-center justify-center gap-1 rounded-[5px] border px-1.5 py-1.5 text-[10px] font-medium transition-colors ${
+                      active
+                        ? `border-accent ${meta.badgeClass}`
+                        : 'border-border-subtle bg-canvas text-fg-secondary hover:border-border-default hover:bg-hover hover:text-fg-primary'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{meta.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </Field>
+
           <div className="grid grid-cols-2 gap-3">
             <Field label="Nome">
               <input autoFocus value={name} onChange={(ev) => setName(ev.target.value)} className="surface-input" />
             </Field>
-            <Field label="Protocolo">
-              <select
-                value={protocol}
-                onChange={(ev) => changeProtocol(ev.target.value as SessionProtocol)}
-                className="surface-input"
-              >
-                {(Object.keys(PROTOCOL_LABELS) as SessionProtocol[]).map((p) => (
-                  <option key={p} value={p}>
-                    {PROTOCOL_LABELS[p]}
+            <Field label="Pasta">
+              <select value={folderId} onChange={(ev) => setFolderId(ev.target.value)} className="surface-input">
+                <option value="">(Raiz)</option>
+                {folders.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
                   </option>
                 ))}
               </select>
             </Field>
           </div>
-
-          <Field label="Pasta">
-            <select value={folderId} onChange={(ev) => setFolderId(ev.target.value)} className="surface-input">
-              <option value="">(Raiz)</option>
-              {folders.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
-          </Field>
 
           {protocol === 'local' && (
             <div className="grid grid-cols-2 gap-3">
@@ -340,16 +377,54 @@ function SessionModalForm() {
           )}
 
           {((isSshFamily && authType === 'password') || protocol === 'ftp' || protocol === 'vnc') && (
-            <Field label="Credencial do cofre">
-              <select value={credentialId} onChange={(ev) => setCredentialId(ev.target.value)} className="surface-input">
-                <option value="">Solicitar ao conectar</option>
-                {credentials.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label} ({c.username || 'sem usuário'})
-                  </option>
-                ))}
-              </select>
-            </Field>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label="Credencial salva no cofre">
+                <select
+                  value={credentialId}
+                  onChange={(ev) => {
+                    setCredentialId(ev.target.value);
+                    if (ev.target.value) setInlinePassword('');
+                  }}
+                  className="surface-input"
+                >
+                  <option value="">Solicitar ao conectar</option>
+                  {credentials.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label} ({c.username || 'sem usuário'})
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field
+                label={
+                  vaultStatus.unlocked
+                    ? `Ou salvar nova senha (${vaultStatus.mode === 'dpapi' ? 'DPAPI' : 'Cofre'})`
+                    : 'Nova senha (requer cofre desbloqueado)'
+                }
+              >
+                <div className="relative">
+                  <input
+                    type={showInlinePw ? 'text' : 'password'}
+                    disabled={!vaultStatus.unlocked}
+                    value={inlinePassword}
+                    onChange={(ev) => {
+                      setInlinePassword(ev.target.value);
+                      if (ev.target.value) setCredentialId('');
+                    }}
+                    placeholder="Opcional: digitar para salvar"
+                    className="surface-input pr-8 disabled:opacity-50"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowInlinePw((v) => !v)}
+                    aria-label="Mostrar senha"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-fg-muted hover:text-fg-primary"
+                  >
+                    {showInlinePw ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
+              </Field>
+            </div>
           )}
 
           {protocol === 'ftp' && (

@@ -117,7 +117,7 @@ export interface TermxApi {
   sftpMkdir: (connectionId: string, remotePath: string) => Promise<void>;
   sftpCreateFile: (connectionId: string, remotePath: string) => Promise<void>;
   sftpChmod: (connectionId: string, remotePath: string, modeOctal: string) => Promise<void>;
-  sftpRename: (connectionId: string, oldPath: string, newPath: string) => Promise<void>;
+  sftpRename: (connectionId: string, oldPath: string, newPath: string, overwrite?: boolean) => Promise<void>;
   sftpRemove: (connectionId: string, remotePath: string, isDir: boolean) => Promise<void>;
   sftpUpload: (connectionId: string, localPath: string, remotePath: string) => Promise<void>;
   sftpDownload: (connectionId: string, remotePath: string, localPath: string) => Promise<void>;
@@ -154,6 +154,7 @@ export interface TermxApi {
   vaultUnlock: (pw: string) => Promise<VaultStatus>;
   vaultLock: () => Promise<VaultStatus>;
   vaultChangePassword: (oldPw: string, newPw: string) => Promise<VaultStatus>;
+  vaultDisableMaster: (currentPw: string) => Promise<VaultStatus>;
   vaultListCredentials: () => Promise<CredentialMeta[]>;
   vaultSaveCredential: (
     id: string | undefined,

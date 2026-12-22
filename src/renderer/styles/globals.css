@@ -32,6 +32,19 @@
   --overlay: rgba(0, 0, 0, 0.58);
   --shadow-popover: 0 12px 28px rgba(0, 0, 0, 0.42);
 
+  --proto-ssh-bg: rgba(14, 165, 233, 0.16);
+  --proto-ssh-fg: #7dd3fc;
+  --proto-desktop-bg: rgba(99, 102, 241, 0.18);
+  --proto-desktop-fg: #a5b4fc;
+  --proto-file-bg: rgba(245, 158, 11, 0.16);
+  --proto-file-fg: #fcd34d;
+  --proto-serial-bg: rgba(16, 185, 129, 0.16);
+  --proto-serial-fg: #6ee7b7;
+  --proto-web-bg: rgba(20, 184, 166, 0.16);
+  --proto-web-fg: #5eead4;
+  --proto-local-bg: rgba(148, 163, 184, 0.16);
+  --proto-local-fg: #cbd5e1;
+
   --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-body: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
@@ -72,6 +85,19 @@
   --danger-text: #b91c1c;
   --overlay: rgba(15, 23, 42, 0.42);
   --shadow-popover: 0 12px 28px rgba(15, 23, 42, 0.16);
+
+  --proto-ssh-bg: rgba(2, 132, 199, 0.12);
+  --proto-ssh-fg: #0369a1;
+  --proto-desktop-bg: rgba(79, 70, 229, 0.12);
+  --proto-desktop-fg: #4338ca;
+  --proto-file-bg: rgba(180, 83, 9, 0.12);
+  --proto-file-fg: #92400e;
+  --proto-serial-bg: rgba(4, 120, 87, 0.12);
+  --proto-serial-fg: #065f46;
+  --proto-web-bg: rgba(15, 118, 110, 0.12);
+  --proto-web-fg: #115e59;
+  --proto-local-bg: rgba(71, 85, 105, 0.12);
+  --proto-local-fg: #334155;
 }
 
 :root[data-density="compact"] {
@@ -109,6 +135,18 @@
   --color-danger-border: var(--danger-border);
   --color-danger-text: var(--danger-text);
   --color-overlay: var(--overlay);
+  --color-proto-ssh-bg: var(--proto-ssh-bg);
+  --color-proto-ssh-fg: var(--proto-ssh-fg);
+  --color-proto-desktop-bg: var(--proto-desktop-bg);
+  --color-proto-desktop-fg: var(--proto-desktop-fg);
+  --color-proto-file-bg: var(--proto-file-bg);
+  --color-proto-file-fg: var(--proto-file-fg);
+  --color-proto-serial-bg: var(--proto-serial-bg);
+  --color-proto-serial-fg: var(--proto-serial-fg);
+  --color-proto-web-bg: var(--proto-web-bg);
+  --color-proto-web-fg: var(--proto-web-fg);
+  --color-proto-local-bg: var(--proto-local-bg);
+  --color-proto-local-fg: var(--proto-local-fg);
 }
 
 @layer base {

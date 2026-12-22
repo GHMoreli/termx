@@ -261,8 +261,10 @@ export function registerIpcHandlers(services: MainServices): void {
   ipcMain.handle(IPC.SFTP_CHMOD, (_e, args: { connectionId: string; remotePath: string; modeOctal: string }) =>
     sftp.chmod(args.connectionId, args.remotePath, args.modeOctal)
   );
-  ipcMain.handle(IPC.SFTP_RENAME, (_e, args: { connectionId: string; oldPath: string; newPath: string }) =>
-    sftp.rename(args.connectionId, args.oldPath, args.newPath)
+  ipcMain.handle(
+    IPC.SFTP_RENAME,
+    (_e, args: { connectionId: string; oldPath: string; newPath: string; overwrite?: boolean }) =>
+      sftp.rename(args.connectionId, args.oldPath, args.newPath, args.overwrite ?? false)
   );
   ipcMain.handle(IPC.SFTP_REMOVE, (_e, args: { connectionId: string; remotePath: string; isDir: boolean }) =>
     sftp.remove(args.connectionId, args.remotePath, args.isDir)
@@ -336,6 +338,7 @@ export function registerIpcHandlers(services: MainServices): void {
   ipcMain.handle(IPC.VAULT_CHANGE_PASSWORD, (_e, args: { oldPw: string; newPw: string }) =>
     vault.changeMasterPassword(args.oldPw, args.newPw)
   );
+  ipcMain.handle(IPC.VAULT_DISABLE_MASTER, (_e, currentPw: string) => vault.disableMasterPassword(currentPw));
   ipcMain.handle(IPC.VAULT_LIST_CREDENTIALS, () => vault.listCredentials());
   ipcMain.handle(
     IPC.VAULT_SAVE_CREDENTIAL,

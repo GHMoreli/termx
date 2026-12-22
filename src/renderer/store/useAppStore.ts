@@ -129,6 +129,7 @@ interface AppState {
   isRecordingMacro: boolean;
 
   metricsByConnection: Record<string, RemoteMetrics>;
+  metricsHistoryByConnection: Record<string, RemoteMetrics[]>;
   sftpTransfers: SftpTransferProgress[];
 
   sessionModalOpen: boolean;
@@ -142,7 +143,7 @@ interface AppState {
   daemonModalOpen: boolean;
   pluginModalOpen: boolean;
   customizerModalOpen: boolean;
-  passwordPrompt: { session: SessionConfig; paneIndex: number } | null;
+  passwordPrompt: { session: SessionConfig; paneIndex: number; forcePrompt?: boolean } | null;
 
   toasts: ToastItem[];
 
@@ -174,8 +175,21 @@ interface AppState {
   broadcastMultiExecLine: (line: string) => void;
   openLocalShell: (shellType: LocalShellType, paneIndex?: number, title?: string, cwd?: string) => void;
   openQuickConnect: (spec: string) => Promise<void>;
-  openSession: (session: SessionConfig, paneIndex?: number, overridePassword?: string) => Promise<void>;
-  openSshSession: (session: SessionConfig, paneIndex?: number, overridePassword?: string) => Promise<void>;
+  openConnectAsPrompt: (session: SessionConfig, paneIndex?: number) => void;
+  openSession: (
+    session: SessionConfig,
+    paneIndex?: number,
+    overridePassword?: string,
+    overrideUsername?: string,
+    overrideCredentialId?: string | null
+  ) => Promise<void>;
+  openSshSession: (
+    session: SessionConfig,
+    paneIndex?: number,
+    overridePassword?: string,
+    overrideUsername?: string,
+    overrideCredentialId?: string | null
+  ) => Promise<void>;
   openToolTab: (kind: 'diff' | 'image') => void;
   openLocalEditor: (filePath?: string) => Promise<void>;
   openRemoteImage: (connectionId: string, remotePath: string, fileName: string, source: 'sftp' | 'ftp') => Promise<void>;
@@ -257,9 +271,21 @@ export const useAppStore = create<AppState>((set, get) => {
       ...extra
     }));
 
-  const openSession: AppState['openSession'] = async (session, paneIndex, overridePassword) => {
+  const openSession: AppState['openSession'] = async (
+    rawSession,
+    paneIndex,
+    overridePassword,
+    overrideUsername,
+    overrideCredentialId
+  ) => {
     const state = get();
     const targetPane = paneIndex ?? state.activePane;
+    const session: SessionConfig = {
+      ...rawSession,
+      username: overrideUsername !== undefined ? overrideUsername : rawSession.username,
+      credentialId:
+        overrideCredentialId !== undefined ? overrideCredentialId || undefined : rawSession.credentialId
+    };
 
     if (session.protocol === 'local') {
       get().openLocalShell(session.localShell || 'pwsh', targetPane, session.name, session.cwd);
@@ -466,7 +492,14 @@ export const useAppStore = create<AppState>((set, get) => {
       disabledTools: []
     },
     daemonStatuses: [],
-    vaultStatus: { initialized: false, unlocked: false, portableMode: false, dataDir: '' },
+    vaultStatus: {
+      initialized: false,
+      unlocked: false,
+      mode: 'uninitialized',
+      dpapiAvailable: false,
+      portableMode: false,
+      dataDir: ''
+    },
     x11Status: { available: false, running: false, display: 0 },
 
     tabs: [],
@@ -490,6 +523,7 @@ export const useAppStore = create<AppState>((set, get) => {
     isRecordingMacro: false,
 
     metricsByConnection: {},
+    metricsHistoryByConnection: {},
     sftpTransfers: [],
 
     sessionModalOpen: false,
@@ -770,6 +804,15 @@ export const useAppStore = create<AppState>((set, get) => {
       });
     },
 
+    openConnectAsPrompt: (session, paneIndex) =>
+      set({
+        passwordPrompt: {
+          session,
+          paneIndex: paneIndex ?? get().activePane,
+          forcePrompt: true
+        }
+      }),
+
     openSession,
     openSshSession: openSession,
 
@@ -949,7 +992,16 @@ export const useAppStore = create<AppState>((set, get) => {
           const fallback = remaining.filter((t) => t.paneIndex === tab.paneIndex);
           nextActiveByPane[tab.paneIndex] = fallback[fallback.length - 1]?.id;
         }
-        return { tabs: remaining, activeTabByPane: nextActiveByPane };
+        const nextMetrics = { ...s.metricsByConnection };
+        const nextHistory = { ...s.metricsHistoryByConnection };
+        delete nextMetrics[tabId];
+        delete nextHistory[tabId];
+        return {
+          tabs: remaining,
+          activeTabByPane: nextActiveByPane,
+          metricsByConnection: nextMetrics,
+          metricsHistoryByConnection: nextHistory
+        };
       });
     },
 
@@ -1141,7 +1193,14 @@ export const useAppStore = create<AppState>((set, get) => {
       })),
 
     setMetrics: (metrics) =>
-      set((s) => ({ metricsByConnection: { ...s.metricsByConnection, [metrics.connectionId]: metrics } })),
+      set((s) => {
+        const prev = s.metricsHistoryByConnection[metrics.connectionId] ?? [];
+        const nextHist = [...prev, metrics].slice(-24);
+        return {
+          metricsByConnection: { ...s.metricsByConnection, [metrics.connectionId]: metrics },
+          metricsHistoryByConnection: { ...s.metricsHistoryByConnection, [metrics.connectionId]: nextHist }
+        };
+      }),
 
     upsertTransfer: (progress) =>
       set((s) => {

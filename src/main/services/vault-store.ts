@@ -1,5 +1,5 @@
 import { randomBytes, scryptSync, createCipheriv, createDecipheriv } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { v4 as uuidv4 } from 'uuid';
 import type {
@@ -11,9 +11,22 @@ import type {
   SessionConfig,
   SessionFolder,
   TunnelConfig,
+  VaultProtectionMode,
   VaultStatus
 } from '../../shared/types';
 import { discoverAllExternalSources, parseMobaIni, type ParsedExternalBundle } from './moba-importer';
+
+export interface DpapiCryptoAdapter {
+  isAvailable(): boolean;
+  encrypt(plain: string): string;
+  decrypt(cipherBase64: string): string;
+}
+
+interface DpapiBlob {
+  v: number;
+  dpapi: true;
+  data: string;
+}
 
 interface EncryptedBlob {
   v: number;
@@ -73,6 +86,8 @@ function readJsonOrDefault<T>(filePath: string, fallback: T): T {
 export class VaultStore {
   private readonly dataDir: string;
   private readonly portableMode: boolean;
+  private readonly dpapi?: DpapiCryptoAdapter;
+  private mode: VaultProtectionMode = 'uninitialized';
   private masterKey: Buffer | null = null;
   private unlockedPayload: DecryptedVaultPayload | null = null;
 
@@ -82,11 +97,54 @@ export class VaultStore {
   private macros: MacroConfig[] = [];
   private settings: AppSettings = { ...DEFAULT_SETTINGS };
 
-  constructor(dataDir: string, portableMode = false) {
+  constructor(dataDir: string, portableMode = false, dpapi?: DpapiCryptoAdapter) {
     this.dataDir = dataDir;
     this.portableMode = portableMode;
+    this.dpapi = dpapi;
     mkdirSync(this.dataDir, { recursive: true });
     this.loadCollections();
+    this.initializeProtectionMode();
+  }
+
+  private dpapiAvailable(): boolean {
+    try {
+      return Boolean(this.dpapi?.isAvailable());
+    } catch {
+      return false;
+    }
+  }
+
+  private initializeProtectionMode(): void {
+    if (existsSync(this.file('vault.enc'))) {
+      this.mode = 'master';
+      return;
+    }
+    if (this.dpapiAvailable()) {
+      this.mode = 'dpapi';
+      this.loadDpapiVault();
+      return;
+    }
+    this.mode = 'uninitialized';
+  }
+
+  private loadDpapiVault(): void {
+    const dpapiPath = this.file('vault.dpapi.json');
+    if (!existsSync(dpapiPath)) {
+      this.unlockedPayload = { sentinel: VAULT_SENTINEL, secrets: {} };
+      return;
+    }
+    try {
+      const blob = JSON.parse(readFileSync(dpapiPath, 'utf8')) as DpapiBlob;
+      const decrypted = this.dpapi!.decrypt(blob.data);
+      const parsed = JSON.parse(decrypted) as DecryptedVaultPayload;
+      if (parsed.sentinel === VAULT_SENTINEL && parsed.secrets) {
+        this.unlockedPayload = parsed;
+      } else {
+        this.unlockedPayload = { sentinel: VAULT_SENTINEL, secrets: {} };
+      }
+    } catch {
+      this.unlockedPayload = { sentinel: VAULT_SENTINEL, secrets: {} };
+    }
   }
 
   private file(name: string): string {
@@ -105,9 +163,25 @@ export class VaultStore {
   }
 
   getVaultStatus(): VaultStatus {
+    const hasMaster = existsSync(this.file('vault.enc'));
+    if (hasMaster) {
+      this.mode = 'master';
+    } else if (this.mode === 'uninitialized' && this.dpapiAvailable()) {
+      this.mode = 'dpapi';
+      if (!this.unlockedPayload) {
+        this.unlockedPayload = { sentinel: VAULT_SENTINEL, secrets: {} };
+      }
+    }
+    const initialized = this.mode === 'master' ? hasMaster : this.mode === 'dpapi';
+    const unlocked =
+      this.mode === 'dpapi'
+        ? this.unlockedPayload !== null
+        : this.masterKey !== null && this.unlockedPayload !== null;
     return {
-      initialized: existsSync(this.file('vault.enc')),
-      unlocked: this.masterKey !== null && this.unlockedPayload !== null,
+      initialized,
+      unlocked,
+      mode: this.mode,
+      dpapiAvailable: this.dpapiAvailable(),
       portableMode: this.portableMode,
       dataDir: this.dataDir
     };
@@ -151,41 +225,85 @@ export class VaultStore {
 
   setupMasterPassword(password: string): VaultStatus {
     if (!password || password.length < 4) {
-      throw new Error('Master password must be at least 4 characters');
+      throw new Error('A senha mestra deve ter ao menos 4 caracteres');
     }
     if (existsSync(this.file('vault.enc'))) {
-      throw new Error('Vault already initialized');
+      throw new Error('Cofre com senha mestra já está inicializado');
     }
+    const existingSecrets =
+      this.mode === 'dpapi' && this.unlockedPayload ? { ...this.unlockedPayload.secrets } : {};
     const salt = randomBytes(16);
     const key = this.deriveKey(password, salt);
     const payload: DecryptedVaultPayload = {
       sentinel: VAULT_SENTINEL,
-      secrets: {}
+      secrets: existingSecrets
     };
     const blob = this.encryptPayload(payload, key, salt);
     atomicWriteJson(this.file('vault.enc'), blob);
+    const dpapiPath = this.file('vault.dpapi.json');
+    if (existsSync(dpapiPath)) {
+      unlinkSync(dpapiPath);
+    }
+    this.mode = 'master';
     this.masterKey = key;
     this.unlockedPayload = payload;
     return this.getVaultStatus();
   }
 
+  disableMasterPassword(currentPassword: string): VaultStatus {
+    if (!this.dpapiAvailable()) {
+      throw new Error('Proteção automática do Windows (DPAPI) não está disponível neste ambiente');
+    }
+    if (!existsSync(this.file('vault.enc'))) {
+      this.mode = 'dpapi';
+      if (!this.unlockedPayload) this.loadDpapiVault();
+      return this.getVaultStatus();
+    }
+    this.unlockVault(currentPassword);
+    const payload: DecryptedVaultPayload = this.unlockedPayload ?? {
+      sentinel: VAULT_SENTINEL,
+      secrets: {}
+    };
+    const dpapiBlob: DpapiBlob = {
+      v: 1,
+      dpapi: true,
+      data: this.dpapi!.encrypt(JSON.stringify(payload))
+    };
+    atomicWriteJson(this.file('vault.dpapi.json'), dpapiBlob);
+    unlinkSync(this.file('vault.enc'));
+    if (this.masterKey) {
+      this.masterKey.fill(0);
+      this.masterKey = null;
+    }
+    this.mode = 'dpapi';
+    this.unlockedPayload = payload;
+    return this.getVaultStatus();
+  }
+
   unlockVault(password: string): VaultStatus {
+    if (this.mode === 'dpapi') {
+      return this.getVaultStatus();
+    }
     const vaultPath = this.file('vault.enc');
     if (!existsSync(vaultPath)) {
-      throw new Error('Vault not initialized');
+      throw new Error('Cofre não inicializado');
     }
     const blob = JSON.parse(readFileSync(vaultPath, 'utf8')) as EncryptedBlob;
     try {
       const { key, payload } = this.decryptPayload(blob, password);
+      this.mode = 'master';
       this.masterKey = key;
       this.unlockedPayload = payload;
       return this.getVaultStatus();
     } catch {
-      throw new Error('Invalid master password');
+      throw new Error('Senha mestra inválida');
     }
   }
 
   lockVault(): VaultStatus {
+    if (this.mode === 'dpapi') {
+      return this.getVaultStatus();
+    }
     if (this.masterKey) {
       this.masterKey.fill(0);
       this.masterKey = null;
@@ -196,7 +314,7 @@ export class VaultStore {
 
   changeMasterPassword(oldPassword: string, newPassword: string): VaultStatus {
     if (!newPassword || newPassword.length < 4) {
-      throw new Error('New master password must be at least 4 characters');
+      throw new Error('A nova senha mestra deve ter ao menos 4 caracteres');
     }
     this.unlockVault(oldPassword);
     const salt = randomBytes(16);
@@ -210,8 +328,20 @@ export class VaultStore {
   }
 
   private persistVault(): void {
+    if (this.mode === 'dpapi') {
+      if (!this.unlockedPayload || !this.dpapiAvailable()) {
+        throw new Error('Proteção automática (DPAPI) indisponível');
+      }
+      const dpapiBlob: DpapiBlob = {
+        v: 1,
+        dpapi: true,
+        data: this.dpapi!.encrypt(JSON.stringify(this.unlockedPayload))
+      };
+      atomicWriteJson(this.file('vault.dpapi.json'), dpapiBlob);
+      return;
+    }
     if (!this.masterKey || !this.unlockedPayload) {
-      throw new Error('Vault is locked');
+      throw new Error('Cofre bloqueado');
     }
     const vaultPath = this.file('vault.enc');
     const existing = JSON.parse(readFileSync(vaultPath, 'utf8')) as EncryptedBlob;

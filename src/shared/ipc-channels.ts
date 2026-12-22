@@ -94,6 +94,7 @@ export const IPC = {
   VAULT_UNLOCK: 'vault:unlock',
   VAULT_LOCK: 'vault:lock',
   VAULT_CHANGE_PASSWORD: 'vault:change-password',
+  VAULT_DISABLE_MASTER: 'vault:disable-master',
   VAULT_LIST_CREDENTIALS: 'vault:list-credentials',
   VAULT_SAVE_CREDENTIAL: 'vault:save-credential',
   VAULT_DELETE_CREDENTIAL: 'vault:delete-credential',
