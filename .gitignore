@@ -1,0 +1,14 @@
+node_modules/
+out/
+dist/
+.agents/
+termx-data/
+*.log
+.env
+.env.*
+*.enc
+*.key
+*.pem
+*.ppk
+.DS_Store
+Thumbs.db

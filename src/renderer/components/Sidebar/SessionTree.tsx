@@ -1,0 +1,411 @@
+import { useMemo, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Download,
+  Edit3,
+  Folder,
+  FolderPlus,
+  Globe,
+  Monitor,
+  Plus,
+  RefreshCw,
+  Search,
+  Server,
+  Terminal,
+  Trash2,
+  Upload,
+  Usb
+} from 'lucide-react';
+import type { SessionConfig, SessionFolder } from '../../../shared/types';
+import { useAppStore } from '../../store/useAppStore';
+
+type ProtocolFilter = 'all' | 'ssh' | 'desktop' | 'serial' | 'webftp' | 'local';
+
+const PROTOCOL_CHIPS: Array<{ id: ProtocolFilter; label: string }> = [
+  { id: 'all', label: 'Todos' },
+  { id: 'ssh', label: 'SSH' },
+  { id: 'desktop', label: 'Desktop' },
+  { id: 'serial', label: 'Serial' },
+  { id: 'webftp', label: 'Web/FTP' },
+  { id: 'local', label: 'Local' }
+];
+
+function matchesProtocolFilter(session: SessionConfig, filter: ProtocolFilter): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'ssh') return ['ssh', 'scp', 'mosh', 'telnet', 'rlogin', 'rsh'].includes(session.protocol);
+  if (filter === 'desktop') return ['rdp', 'vnc', 'xdmcp'].includes(session.protocol);
+  if (filter === 'serial') return session.protocol === 'serial';
+  if (filter === 'webftp') return session.protocol === 'web' || session.protocol === 'ftp';
+  return session.protocol === 'local';
+}
+
+function ProtocolIcon({ protocol }: { protocol: SessionConfig['protocol'] }) {
+  const cls = 'h-3.5 w-3.5 shrink-0 text-fg-muted';
+  switch (protocol) {
+    case 'local':
+      return <Terminal className={cls} />;
+    case 'rdp':
+    case 'vnc':
+    case 'xdmcp':
+      return <Monitor className={cls} />;
+    case 'ftp':
+      return <Folder className={cls} />;
+    case 'web':
+      return <Globe className={cls} />;
+    case 'serial':
+      return <Usb className={cls} />;
+    default:
+      return <Server className={cls} />;
+  }
+}
+
+export function SessionTree() {
+  const {
+    folders,
+    sessions,
+    openSessionModal,
+    openSession,
+    openQuickConnect,
+    runAutoImport,
+    refreshCollections,
+    addToast
+  } = useAppStore();
+
+  const [filter, setFilter] = useState('');
+  const [protoFilter, setProtoFilter] = useState<ProtocolFilter>('all');
+  const [quickHost, setQuickHost] = useState('');
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [newFolderParent, setNewFolderParent] = useState<string | null | undefined>(undefined);
+  const [newFolderName, setNewFolderName] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const normalized = filter.trim().toLowerCase();
+
+  const filteredSessions = useMemo(() => {
+    return sessions.filter((s) => {
+      if (!matchesProtocolFilter(s, protoFilter)) return false;
+      if (!normalized) return true;
+      return (
+        s.name.toLowerCase().includes(normalized) ||
+        (s.host && s.host.toLowerCase().includes(normalized)) ||
+        (s.username && s.username.toLowerCase().includes(normalized))
+      );
+    });
+  }, [sessions, normalized, protoFilter]);
+
+  const handleDuplicate = async (session: SessionConfig) => {
+    const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = session;
+    await window.termx.saveSession({ ...rest, name: `${session.name} (cópia)` });
+    await refreshCollections();
+  };
+
+  const handleDeleteSession = async (session: SessionConfig) => {
+    await window.termx.deleteSession(session.id);
+    setConfirmDeleteId(null);
+    await refreshCollections();
+    addToast('info', `Sessão "${session.name}" removida`);
+  };
+
+  const handleCreateFolder = async () => {
+    const name = newFolderName.trim();
+    if (!name) return;
+    await window.termx.saveFolder({ name, parentId: newFolderParent ?? null });
+    setNewFolderName('');
+    setNewFolderParent(undefined);
+    await refreshCollections();
+  };
+
+  const handleImport = async () => {
+    try {
+      const res = await window.termx.importSessionsDialog();
+      await refreshCollections();
+      if (res.importedSessions > 0 || res.importedFolders > 0) {
+        addToast('success', `Importado: ${res.importedSessions} sessões, ${res.importedFolders} pastas`);
+      }
+    } catch (err) {
+      addToast('error', err instanceof Error ? err.message : 'Falha ao importar arquivo');
+    }
+  };
+
+  const handleExport = async () => {
+    const res = await window.termx.exportSessions();
+    if (res.exported) addToast('success', 'Sessões exportadas');
+  };
+
+  const renderSessionRow = (session: SessionConfig) => {
+    const confirming = confirmDeleteId === session.id;
+    return (
+      <div
+        key={session.id}
+        onDoubleClick={() => void openSession(session)}
+        className="density-row group flex cursor-pointer items-center justify-between rounded-[4px] px-2 text-[12px] hover:bg-hover"
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <ProtocolIcon protocol={session.protocol} />
+          <div className="min-w-0">
+            <div className="truncate font-medium text-fg-primary">{session.name}</div>
+            <div className="truncate text-[10px] text-fg-muted tabular-nums">
+              {session.protocol === 'local'
+                ? session.localShell || 'pwsh'
+                : session.protocol === 'serial'
+                  ? `${session.serialPort} · ${session.serialBaudRate || 115200}`
+                  : session.protocol === 'web'
+                    ? session.webUrl
+                    : `${session.protocol.toUpperCase()} · ${session.username ? `${session.username}@` : ''}${session.host}:${session.port ?? ''}`}
+            </div>
+          </div>
+        </div>
+
+        <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex">
+          {confirming ? (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleDeleteSession(session);
+              }}
+              className="rounded bg-danger-bg px-1.5 py-0.5 text-[10px] font-medium text-danger-text"
+            >
+              Confirmar
+            </button>
+          ) : (
+            <>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openSessionModal(session);
+                }}
+                title="Editar"
+                className="rounded p-1 text-fg-secondary hover:bg-active hover:text-fg-primary"
+              >
+                <Edit3 className="h-3 w-3" />
+              </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleDuplicate(session);
+                }}
+                title="Duplicar"
+                className="rounded p-1 text-fg-secondary hover:bg-active hover:text-fg-primary"
+              >
+                <Copy className="h-3 w-3" />
+              </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setConfirmDeleteId(session.id);
+                }}
+                title="Excluir"
+                className="rounded p-1 text-fg-secondary hover:bg-danger-bg hover:text-danger-text"
+              >
+                <Trash2 className="h-3 w-3" />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const renderFolder = (folder: SessionFolder) => {
+    const childFolders = folders.filter((f) => f.parentId === folder.id);
+    const childSessions = filteredSessions.filter((s) => s.folderId === folder.id);
+    if ((normalized || protoFilter !== 'all') && childSessions.length === 0 && childFolders.length === 0) {
+      return null;
+    }
+    const isCollapsed = collapsed[folder.id] ?? false;
+
+    return (
+      <div key={folder.id} className="mb-0.5">
+        <div
+          onClick={() => setCollapsed((c) => ({ ...c, [folder.id]: !isCollapsed }))}
+          className="group flex cursor-pointer items-center justify-between rounded-[4px] px-1.5 py-1 text-[12px] text-fg-secondary hover:bg-hover hover:text-fg-primary"
+        >
+          <div className="flex items-center gap-1.5 truncate">
+            {isCollapsed ? (
+              <ChevronRight className="h-3.5 w-3.5 text-fg-muted" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5 text-fg-muted" />
+            )}
+            <Folder className="h-3.5 w-3.5 text-fg-muted" />
+            <span className="truncate font-medium">{folder.name}</span>
+          </div>
+          <div className="hidden items-center gap-0.5 group-hover:flex">
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                openSessionModal(null, folder.id);
+              }}
+              title="Nova sessão nesta pasta"
+              className="rounded p-0.5 text-fg-secondary hover:text-fg-primary"
+            >
+              <Plus className="h-3 w-3" />
+            </button>
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                setNewFolderParent(folder.id);
+                setNewFolderName('');
+              }}
+              title="Nova subpasta"
+              className="rounded p-0.5 text-fg-secondary hover:text-fg-primary"
+            >
+              <FolderPlus className="h-3 w-3" />
+            </button>
+            <button
+              onClick={async (e) => {
+                e.stopPropagation();
+                await window.termx.deleteFolder(folder.id);
+                await refreshCollections();
+              }}
+              title="Excluir pasta"
+              className="rounded p-0.5 text-fg-secondary hover:text-danger-text"
+            >
+              <Trash2 className="h-3 w-3" />
+            </button>
+          </div>
+        </div>
+        {!isCollapsed && (
+          <div className="ml-3 border-l border-border-subtle pl-1.5">
+            {childFolders.map(renderFolder)}
+            {childSessions.map(renderSessionRow)}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const rootFolders = folders.filter((f) => !f.parentId);
+  const rootSessions = filteredSessions.filter((s) => !s.folderId);
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex flex-col gap-2 border-b border-border-subtle p-2.5">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!quickHost.trim()) return;
+            void openQuickConnect(quickHost);
+            setQuickHost('');
+          }}
+        >
+          <input
+            value={quickHost}
+            onChange={(e) => setQuickHost(e.target.value)}
+            placeholder="ssh user@host · telnet:// · COM3"
+            className="surface-input font-mono text-[11px]"
+          />
+        </form>
+
+        <div className="flex items-center gap-1">
+          <button onClick={() => openSessionModal(null)} className="btn-primary flex-1 py-1 text-[11px]">
+            <Plus className="h-3.5 w-3.5" />
+            <span>Nova sessão</span>
+          </button>
+          <button
+            onClick={() => {
+              setNewFolderParent(null);
+              setNewFolderName('');
+            }}
+            title="Nova pasta"
+            className="btn-secondary p-1.5"
+          >
+            <FolderPlus className="h-3.5 w-3.5" />
+          </button>
+          <button
+            onClick={() => void handleImport()}
+            title="Importar arquivo (.json, .mxtsessions, .ini)"
+            className="btn-secondary p-1.5"
+          >
+            <Upload className="h-3.5 w-3.5" />
+          </button>
+          <button
+            onClick={() => void runAutoImport(true)}
+            title="Sincronizar automaticamente MobaXterm / PuTTY / ~/.ssh/config"
+            className="btn-secondary p-1.5"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+          </button>
+          <button onClick={() => void handleExport()} title="Exportar sessões (.json)" className="btn-secondary p-1.5">
+            <Download className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        {newFolderParent !== undefined && (
+          <div className="flex items-center gap-1">
+            <input
+              autoFocus
+              value={newFolderName}
+              onChange={(e) => setNewFolderName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void handleCreateFolder();
+                if (e.key === 'Escape') setNewFolderParent(undefined);
+              }}
+              placeholder={newFolderParent ? 'Nome da subpasta...' : 'Nome da pasta...'}
+              className="surface-input"
+            />
+            <button onClick={() => void handleCreateFolder()} className="btn-primary px-2 py-1 text-[11px]">
+              OK
+            </button>
+          </div>
+        )}
+
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-fg-muted" />
+          <input
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Filtrar sessões..."
+            className="surface-input pl-7"
+          />
+        </div>
+
+        <div className="flex flex-wrap gap-1">
+          {PROTOCOL_CHIPS.map((chip) => (
+            <button
+              key={chip.id}
+              onClick={() => setProtoFilter(chip.id)}
+              className={`rounded-[4px] border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+                protoFilter === chip.id
+                  ? 'border-accent bg-accent-subtle text-accent-text'
+                  : 'border-border-subtle bg-canvas text-fg-muted hover:text-fg-primary'
+              }`}
+            >
+              {chip.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-1.5" onClick={() => setConfirmDeleteId(null)}>
+        {rootFolders.map(renderFolder)}
+        {rootSessions.map(renderSessionRow)}
+
+        {sessions.length === 0 && folders.length === 0 && (
+          <div className="mt-8 space-y-3 px-4 text-center text-[12px] text-fg-muted">
+            <p>Nenhuma sessão cadastrada ainda.</p>
+            <div className="flex flex-col gap-1.5">
+              <button onClick={() => openSessionModal(null)} className="btn-primary py-1 text-[11px]">
+                Nova sessão
+              </button>
+              <button onClick={() => void runAutoImport(true)} className="btn-secondary py-1 text-[11px]">
+                Importar do MobaXterm
+              </button>
+            </div>
+          </div>
+        )}
+
+        {sessions.length > 0 && filteredSessions.length === 0 && (
+          <div className="mt-8 px-4 text-center text-[12px] text-fg-muted">
+            Nenhuma sessão corresponde ao filtro atual.
+          </div>
+        )}
+      </div>
+
+      <div className="border-t border-border-subtle px-3 py-1.5 text-[11px] text-fg-muted tabular-nums">
+        {filteredSessions.length} de {sessions.length} {sessions.length === 1 ? 'sessão' : 'sessões'}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,424 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Download,
+  Eraser,
+  RotateCcw,
+  Search,
+  X,
+  ZoomIn,
+  ZoomOut
+} from 'lucide-react';
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import { SearchAddon } from '@xterm/addon-search';
+import { WebLinksAddon } from '@xterm/addon-web-links';
+import { useAppStore, type TerminalTab } from '../../store/useAppStore';
+import { highlightTerminalOutput } from '../../utils/syntax-highlighter';
+import { resolveTerminalTheme } from '../../utils/terminal-themes';
+
+interface Props {
+  tab: TerminalTab;
+  isActive: boolean;
+}
+
+const OSC7_RE = /\x1b\]7;file:\/\/[^/]*(\/[^\x07\x1b]*)(?:\x07|\x1b\\)/;
+
+export function TerminalPane({ tab, isActive }: Props) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const terminalRef = useRef<Terminal | null>(null);
+  const fitAddonRef = useRef<FitAddon | null>(null);
+  const searchAddonRef = useRef<SearchAddon | null>(null);
+
+  const settings = useAppStore((s) => s.settings);
+  const resolvedUiTheme = useAppStore((s) => s.resolvedUiTheme);
+  const sendTerminalInput = useAppStore((s) => s.sendTerminalInput);
+  const notifyTerminalCwd = useAppStore((s) => s.notifyTerminalCwd);
+  const reconnectTab = useAppStore((s) => s.reconnectTab);
+  const updateSettings = useAppStore((s) => s.updateSettings);
+  const addToast = useAppStore((s) => s.addToast);
+
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [caseSensitive, setCaseSensitive] = useState(false);
+  const [useRegex, setUseRegex] = useState(false);
+
+  const profileRef = useRef(tab.syntaxProfile);
+  profileRef.current = tab.syntaxProfile;
+  const copyOnSelectRef = useRef(settings.copyOnSelect);
+  copyOnSelectRef.current = settings.copyOnSelect;
+  const usesPty = Boolean(tab.usesPty || tab.protocol === 'local' || tab.protocol === 'mosh');
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const term = new Terminal({
+      cursorBlink: settings.cursorBlink,
+      cursorStyle: settings.cursorStyle,
+      fontSize: settings.fontSize,
+      fontFamily: settings.fontFamily,
+      scrollback: settings.scrollback,
+      theme: resolveTerminalTheme(settings.terminalTheme, resolvedUiTheme)
+    });
+
+    const fitAddon = new FitAddon();
+    const searchAddon = new SearchAddon();
+    const webLinksAddon = new WebLinksAddon();
+
+    term.loadAddon(fitAddon);
+    term.loadAddon(searchAddon);
+    term.loadAddon(webLinksAddon);
+    term.open(el);
+
+    terminalRef.current = term;
+    fitAddonRef.current = fitAddon;
+    searchAddonRef.current = searchAddon;
+
+    const doFit = () => {
+      try {
+        fitAddon.fit();
+        if (usesPty) {
+          window.termx.resizePty(tab.id, term.cols, term.rows);
+        } else if (tab.protocol === 'ssh' || tab.protocol === 'scp') {
+          window.termx.resizeSsh(tab.id, term.cols, term.rows);
+        } else if (tab.protocol === 'telnet') {
+          window.termx.resizeTelnet(tab.id, term.cols, term.rows);
+        }
+      } catch {
+        // Ignore fit while unmounted
+      }
+    };
+
+    requestAnimationFrame(doFit);
+
+    const observer = new ResizeObserver(() => requestAnimationFrame(doFit));
+    observer.observe(el);
+
+    const selDispose = term.onSelectionChange(() => {
+      if (!copyOnSelectRef.current) return;
+      const sel = term.getSelection();
+      if (sel) {
+        void navigator.clipboard.writeText(sel).catch(() => {
+          // Clipboard may be unavailable when unfocused
+        });
+      }
+    });
+
+    term.attachCustomKeyEventHandler((ev) => {
+      if (ev.type === 'keydown' && ev.ctrlKey && ev.shiftKey && ev.code === 'KeyF') {
+        setSearchOpen((v) => !v);
+        return false;
+      }
+      if (ev.type === 'keydown' && ev.ctrlKey && ev.shiftKey && ev.code === 'KeyC') {
+        const sel = term.getSelection();
+        if (sel) void navigator.clipboard.writeText(sel);
+        return false;
+      }
+      if (ev.type === 'keydown' && ev.ctrlKey && ev.shiftKey && ev.code === 'KeyV') {
+        void navigator.clipboard.readText().then((txt) => {
+          if (txt) sendTerminalInput(tab.id, txt, true);
+        });
+        return false;
+      }
+      return true;
+    });
+
+    const dataDispose = term.onData((rawData) => {
+      let data = rawData;
+      if (tab.protocol === 'serial') {
+        if (tab.session?.serialLocalEcho) term.write(rawData);
+        if (rawData === '\r' && tab.session?.serialLineEnding === 'lf') data = '\n';
+        else if (rawData === '\r' && tab.session?.serialLineEnding === 'crlf') data = '\r\n';
+      }
+      sendTerminalInput(tab.id, data, true);
+      if ((tab.protocol === 'ssh' || tab.protocol === 'scp') && !usesPty && rawData.includes('\r')) {
+        notifyTerminalCwd(tab.id);
+      }
+    });
+
+    const onData = (payload: { id: string; data: string }) => {
+      if (payload.id !== tab.id) return;
+      if (tab.protocol === 'ssh' || tab.protocol === 'scp') {
+        const oscMatch = payload.data.match(OSC7_RE);
+        if (oscMatch?.[1]) {
+          notifyTerminalCwd(tab.id, decodeURIComponent(oscMatch[1]));
+        }
+      }
+      term.write(highlightTerminalOutput(payload.data, profileRef.current));
+    };
+
+    const onClosed = (label: string) => (payload: { id: string; exitCode?: number }) => {
+      if (payload.id !== tab.id) return;
+      const code = payload.exitCode !== undefined ? ` (código ${payload.exitCode})` : '';
+      term.writeln(`\r\n\x1b[90m[${label} encerrado${code}]\x1b[0m`);
+    };
+
+    let unsubOutput: () => void;
+    let unsubExit: () => void;
+    if (usesPty) {
+      unsubOutput = window.termx.onPtyData(onData);
+      unsubExit = window.termx.onPtyExit(onClosed('Processo'));
+    } else if (tab.protocol === 'ssh' || tab.protocol === 'scp') {
+      unsubOutput = window.termx.onSshData(onData);
+      unsubExit = window.termx.onSshExit(onClosed(tab.protocol.toUpperCase()));
+    } else if (tab.protocol === 'serial') {
+      unsubOutput = window.termx.onSerialData(onData);
+      unsubExit = window.termx.onSerialExit(onClosed('Serial'));
+    } else {
+      unsubOutput = window.termx.onTelnetData(onData);
+      unsubExit = window.termx.onTelnetExit(onClosed(tab.protocol.toUpperCase()));
+    }
+
+    return () => {
+      observer.disconnect();
+      selDispose.dispose();
+      dataDispose.dispose();
+      unsubOutput();
+      unsubExit();
+      term.dispose();
+      terminalRef.current = null;
+    };
+  }, [tab.id]);
+
+  // Reactively apply terminal settings & theme changes to open terminals
+  useEffect(() => {
+    const term = terminalRef.current;
+    if (!term) return;
+    term.options.fontSize = settings.fontSize;
+    term.options.fontFamily = settings.fontFamily;
+    term.options.scrollback = settings.scrollback;
+    term.options.cursorStyle = settings.cursorStyle;
+    term.options.cursorBlink = settings.cursorBlink;
+    term.options.theme = resolveTerminalTheme(settings.terminalTheme, resolvedUiTheme);
+    requestAnimationFrame(() => {
+      try {
+        fitAddonRef.current?.fit();
+      } catch {
+        // Ignore fit during teardown
+      }
+    });
+  }, [
+    settings.fontSize,
+    settings.fontFamily,
+    settings.scrollback,
+    settings.cursorStyle,
+    settings.cursorBlink,
+    settings.terminalTheme,
+    resolvedUiTheme
+  ]);
+
+  useEffect(() => {
+    if (isActive) {
+      requestAnimationFrame(() => {
+        try {
+          fitAddonRef.current?.fit();
+        } catch {
+          // Ignore fit during teardown
+        }
+        terminalRef.current?.focus();
+      });
+    }
+  }, [isActive]);
+
+  const handleSaveLog = async () => {
+    const term = terminalRef.current;
+    if (!term) return;
+    const buffer = term.buffer.active;
+    const lines: string[] = [];
+    for (let i = 0; i < buffer.length; i++) {
+      const line = buffer.getLine(i);
+      if (line) lines.push(line.translateToString(true));
+    }
+    const safeName = tab.title.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'terminal';
+    try {
+      const saved = await window.termx.toolsSaveTextDialog(
+        lines.join('\n'),
+        `${safeName}.log`,
+        'Salvar saída do terminal'
+      );
+      if (saved) addToast('success', `Saída salva em ${saved.split(/[\\/]/).pop()}`);
+    } catch (err) {
+      addToast('error', err instanceof Error ? err.message : 'Erro ao salvar saída');
+    }
+  };
+
+  const runSearch = (direction: 'next' | 'prev', query = searchQuery) => {
+    if (!query) return;
+    const opts = { caseSensitive, regex: useRegex };
+    if (direction === 'prev') searchAddonRef.current?.findPrevious(query, opts);
+    else searchAddonRef.current?.findNext(query, opts);
+  };
+
+  const termTheme = resolveTerminalTheme(settings.terminalTheme, resolvedUiTheme);
+  const endpointLabel = tab.session?.host
+    ? `${tab.session.username ? `${tab.session.username}@` : ''}${tab.session.host}:${tab.session.port ?? ''}`
+    : tab.session?.serialPort
+      ? `${tab.session.serialPort} @ ${tab.session.serialBaudRate ?? 115200}`
+      : tab.shellType?.toUpperCase() || tab.protocol.toUpperCase();
+
+  const statusDot =
+    tab.status === 'connected'
+      ? 'bg-status-ok'
+      : tab.status === 'connecting'
+        ? 'bg-status-warn'
+        : tab.status === 'error'
+          ? 'bg-status-err'
+          : 'bg-fg-muted';
+
+  return (
+    <div className="relative flex h-full w-full flex-col bg-canvas">
+      {/* Compact Terminal Toolbar */}
+      <div className="flex h-[26px] shrink-0 items-center justify-between border-b border-border-subtle bg-elevated px-2 text-[11px] text-fg-secondary select-none">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusDot}`} />
+          <span className="truncate font-mono text-[10px] text-fg-secondary">{endpointLabel}</span>
+          {(tab.status === 'closed' || tab.status === 'error') && (
+            <button
+              onClick={() => void reconnectTab(tab.id)}
+              className="rounded bg-accent-subtle px-1.5 py-0.2 text-[10px] font-medium text-accent-text hover:underline"
+            >
+              Reconectar
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-0.5">
+          <button
+            onClick={() => setSearchOpen((v) => !v)}
+            title="Buscar no terminal (Ctrl+Shift+F)"
+            aria-label="Buscar no terminal"
+            className="rounded p-1 hover:bg-hover hover:text-fg-primary"
+          >
+            <Search className="h-3 w-3" />
+          </button>
+          <button
+            onClick={() => void handleSaveLog()}
+            title="Salvar saída (.log)"
+            aria-label="Salvar saída"
+            className="rounded p-1 hover:bg-hover hover:text-fg-primary"
+          >
+            <Download className="h-3 w-3" />
+          </button>
+          <button
+            onClick={() => terminalRef.current?.clear()}
+            title="Limpar terminal"
+            aria-label="Limpar terminal"
+            className="rounded p-1 hover:bg-hover hover:text-fg-primary"
+          >
+            <Eraser className="h-3 w-3" />
+          </button>
+          <button
+            onClick={() => void updateSettings({ fontSize: Math.max(10, settings.fontSize - 1) })}
+            title="Diminuir fonte (Ctrl+-)"
+            aria-label="Diminuir fonte"
+            className="rounded p-1 hover:bg-hover hover:text-fg-primary"
+          >
+            <ZoomOut className="h-3 w-3" />
+          </button>
+          <button
+            onClick={() => void updateSettings({ fontSize: Math.min(24, settings.fontSize + 1) })}
+            title="Aumentar fonte (Ctrl+=)"
+            aria-label="Aumentar fonte"
+            className="rounded p-1 hover:bg-hover hover:text-fg-primary"
+          >
+            <ZoomIn className="h-3 w-3" />
+          </button>
+          <button
+            onClick={() => void reconnectTab(tab.id)}
+            title="Reconectar sessão"
+            aria-label="Reconectar sessão"
+            className="rounded p-1 hover:bg-hover hover:text-fg-primary"
+          >
+            <RotateCcw className="h-3 w-3" />
+          </button>
+        </div>
+      </div>
+
+      {tab.errorMessage && (
+        <div className="flex items-center justify-between border-b border-danger-border bg-danger-bg px-3 py-1 text-[11px] text-danger-text">
+          <span className="truncate">{tab.errorMessage}</span>
+          <button
+            onClick={() => void reconnectTab(tab.id)}
+            className="ml-2 shrink-0 rounded border border-danger-border px-2 py-0.5 text-[10px] font-medium hover:brightness-110"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      )}
+
+      {searchOpen && (
+        <div className="popover-surface absolute right-3 top-8 z-20 flex items-center gap-1 rounded-[5px] p-1">
+          <Search className="ml-1 h-3.5 w-3.5 text-fg-muted" />
+          <input
+            autoFocus
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              runSearch('next', e.target.value);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') runSearch(e.shiftKey ? 'prev' : 'next');
+              if (e.key === 'Escape') setSearchOpen(false);
+            }}
+            placeholder="Buscar no terminal..."
+            className="w-40 bg-transparent px-1.5 py-0.5 text-[12px] text-fg-primary outline-none"
+          />
+          <button
+            onClick={() => setCaseSensitive((v) => !v)}
+            title="Diferenciar maiúsculas/minúsculas"
+            className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+              caseSensitive ? 'bg-accent-subtle text-accent-text' : 'text-fg-muted hover:bg-hover'
+            }`}
+          >
+            Aa
+          </button>
+          <button
+            onClick={() => setUseRegex((v) => !v)}
+            title="Expressão regular"
+            className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+              useRegex ? 'bg-accent-subtle text-accent-text' : 'text-fg-muted hover:bg-hover'
+            }`}
+          >
+            .*
+          </button>
+          <button
+            onClick={() => runSearch('prev')}
+            title="Anterior (Shift+Enter)"
+            className="rounded p-0.5 text-fg-secondary hover:bg-hover hover:text-fg-primary"
+          >
+            <ChevronUp className="h-3.5 w-3.5" />
+          </button>
+          <button
+            onClick={() => runSearch('next')}
+            title="Próximo (Enter)"
+            className="rounded p-0.5 text-fg-secondary hover:bg-hover hover:text-fg-primary"
+          >
+            <ChevronDown className="h-3.5 w-3.5" />
+          </button>
+          <button
+            onClick={() => setSearchOpen(false)}
+            aria-label="Fechar busca"
+            className="rounded p-0.5 text-fg-secondary hover:bg-hover hover:text-fg-primary"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      <div
+        ref={containerRef}
+        style={{ backgroundColor: termTheme.background }}
+        onContextMenu={(e) => {
+          if (!settings.rightClickPaste) return;
+          e.preventDefault();
+          void navigator.clipboard.readText().then((txt) => {
+            if (txt) sendTerminalInput(tab.id, txt, true);
+          });
+        }}
+        className="min-h-0 flex-1 overflow-hidden p-1.5"
+      />
+    </div>
+  );
+}
