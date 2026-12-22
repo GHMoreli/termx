@@ -17,6 +17,7 @@ import {
 import type { SessionProtocol } from '../../../shared/types';
 import { useAppStore, type EditorTab, type TerminalTab, type WorkspaceTab } from '../../store/useAppStore';
 import { PROTOCOL_META } from '../../utils/protocol-meta';
+import { ErrorBoundary } from '../ErrorBoundary';
 import { DiffToolTab } from './DiffToolTab';
 import { FtpBrowserTab } from './FtpBrowserTab';
 import { ImageViewerTab } from './ImageViewerTab';
@@ -437,7 +438,9 @@ export function WorkspaceGrid() {
               const visible = activeTab?.id === tab.id;
               return (
                 <div key={tab.id} className={visible ? 'h-full w-full' : 'hidden'}>
-                  <TabContent tab={tab} active={visible && isFocused} />
+                  <ErrorBoundary scope={tab.title}>
+                    <TabContent tab={tab} active={visible && isFocused} />
+                  </ErrorBoundary>
                 </div>
               );
             })

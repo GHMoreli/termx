@@ -16,6 +16,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
+import type { RemoteMetrics } from '../../../shared/types';
 import { useAppStore, type TerminalTab } from '../../store/useAppStore';
 import { highlightTerminalOutput } from '../../utils/syntax-highlighter';
 import { resolveTerminalTheme } from '../../utils/terminal-themes';
@@ -27,6 +28,7 @@ interface Props {
 }
 
 const OSC7_RE = /\x1b\]7;file:\/\/[^/]*(\/[^\x07\x1b]*)(?:\x07|\x1b\\)/;
+const EMPTY_METRICS_HISTORY: RemoteMetrics[] = [];
 
 export function TerminalPane({ tab, isActive }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -41,7 +43,7 @@ export function TerminalPane({ tab, isActive }: Props) {
   const reconnectTab = useAppStore((s) => s.reconnectTab);
   const openConnectAsPrompt = useAppStore((s) => s.openConnectAsPrompt);
   const metrics = useAppStore((s) => s.metricsByConnection[tab.id]);
-  const metricsHistory = useAppStore((s) => s.metricsHistoryByConnection[tab.id] ?? []);
+  const metricsHistory = useAppStore((s) => s.metricsHistoryByConnection[tab.id]) ?? EMPTY_METRICS_HISTORY;
   const updateSettings = useAppStore((s) => s.updateSettings);
   const addToast = useAppStore((s) => s.addToast);
 
