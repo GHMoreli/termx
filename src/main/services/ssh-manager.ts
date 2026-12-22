@@ -1,6 +1,7 @@
+import { getCiphers } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { connect as netConnect } from 'node:net';
-import { Client, type ClientChannel, type ConnectConfig } from 'ssh2';
+import { Client, type CipherAlgorithm, type ClientChannel, type ConnectConfig } from 'ssh2';
 import type { Duplex } from 'node:stream';
 import type { BrowserWindow } from 'electron';
 import { IPC } from '../../shared/ipc-channels';
@@ -16,23 +17,50 @@ interface ActiveSshConnection {
   shellStream: ClientChannel | null;
 }
 
-const MODERN_ALGORITHMS: ConnectConfig['algorithms'] = {
-  kex: [
-    'curve25519-sha256',
-    'curve25519-sha256@libssh.org',
-    'ecdh-sha2-nistp256',
-    'ecdh-sha2-nistp384',
-    'ecdh-sha2-nistp521',
-    'diffie-hellman-group14-sha256'
-  ],
-  cipher: [
-    'aes256-gcm@openssh.com',
-    'aes128-gcm@openssh.com',
-    'chacha20-poly1305@openssh.com',
-    'aes256-ctr',
-    'aes128-ctr'
-  ]
-};
+const PREFERRED_KEX = [
+  'curve25519-sha256',
+  'curve25519-sha256@libssh.org',
+  'ecdh-sha2-nistp256',
+  'ecdh-sha2-nistp384',
+  'ecdh-sha2-nistp521',
+  'diffie-hellman-group-exchange-sha256',
+  'diffie-hellman-group14-sha256',
+  'diffie-hellman-group16-sha512',
+  'diffie-hellman-group14-sha1'
+] as const;
+
+const PREFERRED_HOST_KEYS = [
+  'ssh-ed25519',
+  'ecdsa-sha2-nistp256',
+  'ecdsa-sha2-nistp384',
+  'ecdsa-sha2-nistp521',
+  'rsa-sha2-512',
+  'rsa-sha2-256',
+  'ssh-rsa'
+] as const;
+
+const CIPHER_REQUIREMENTS: ReadonlyArray<{ ssh: CipherAlgorithm; openssl: string }> = [
+  { ssh: 'aes256-gcm@openssh.com', openssl: 'aes-256-gcm' },
+  { ssh: 'aes128-gcm@openssh.com', openssl: 'aes-128-gcm' },
+  { ssh: 'aes256-ctr', openssl: 'aes-256-ctr' },
+  { ssh: 'aes192-ctr', openssl: 'aes-192-ctr' },
+  { ssh: 'aes128-ctr', openssl: 'aes-128-ctr' },
+  { ssh: 'aes256-cbc', openssl: 'aes-256-cbc' },
+  { ssh: 'aes128-cbc', openssl: 'aes-128-cbc' }
+];
+
+export function buildSupportedAlgorithms(): NonNullable<ConnectConfig['algorithms']> {
+  const runtimeCiphers = new Set(getCiphers().map((c) => c.toLowerCase()));
+  const cipher: CipherAlgorithm[] = CIPHER_REQUIREMENTS.filter((entry) =>
+    runtimeCiphers.has(entry.openssl)
+  ).map((entry) => entry.ssh);
+
+  return {
+    kex: [...PREFERRED_KEX],
+    serverHostKey: [...PREFERRED_HOST_KEYS],
+    cipher: cipher.length > 0 ? cipher : ['aes256-gcm@openssh.com', 'aes128-gcm@openssh.com', 'aes256-ctr', 'aes128-ctr']
+  };
+}
 
 export class SshManager {
   private readonly connections = new Map<string, ActiveSshConnection>();
@@ -70,7 +98,7 @@ export class SshManager {
       readyTimeout: 20000,
       keepaliveInterval: (session.keepAliveSec ?? 30) * 1000,
       keepaliveCountMax: 3,
-      algorithms: MODERN_ALGORITHMS
+      algorithms: buildSupportedAlgorithms()
     };
 
     if (session.authType === 'agent') {
@@ -85,6 +113,7 @@ export class SshManager {
       const secret = overridePassword ?? (session.credentialId ? this.vault.getSecret(session.credentialId) : undefined);
       if (secret !== undefined) {
         config.password = secret;
+        config.tryKeyboard = true;
       }
     }
 
@@ -110,6 +139,12 @@ export class SshManager {
 
       client.once('error', onError);
       client.once('ready', onReady);
+      if (typeof cfg.password === 'string' && cfg.tryKeyboard) {
+        const secret = cfg.password;
+        client.on('keyboard-interactive', (_name, _instructions, _lang, prompts, finish) => {
+          finish(prompts.map(() => secret));
+        });
+      }
       client.connect(cfg);
     });
   }
