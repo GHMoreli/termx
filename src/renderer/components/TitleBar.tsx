@@ -114,9 +114,9 @@ export function TitleBar() {
   return (
     <header className="termx-drag flex h-9 shrink-0 items-center justify-between border-b border-border-subtle bg-surface select-none">
       {/* Left: Brand & compact menu */}
-      <div ref={menuContainerRef} className="termx-no-drag flex h-full items-center gap-0.5 pl-2.5">
-        <div className="mr-2 flex items-center gap-2">
-          <img src={logoUrl} alt="TermX" className="h-[18px] w-[18px] rounded-[4px] object-cover" />
+      <div ref={menuContainerRef} className="termx-no-drag flex h-full shrink-0 items-center gap-0.5 pl-2.5">
+        <div className="mr-2 flex shrink-0 items-center gap-2 whitespace-nowrap">
+          <img src={logoUrl} alt="TermX" className="h-[18px] w-[18px] shrink-0 rounded-[4px] object-cover" />
           <span className="text-[13px] font-semibold tracking-tight text-fg-primary">
             {customProfile.appTitle || 'TermX'}
           </span>
@@ -194,18 +194,19 @@ export function TitleBar() {
 
       {/* Center: Quick search trigger */}
       <button
+        data-testid="titlebar-search"
         onClick={() => setQuickSearchOpen(true)}
-        className="termx-no-drag flex h-6 w-64 items-center justify-between rounded-[5px] border border-border-default bg-canvas px-2.5 text-[11px] text-fg-muted transition-colors hover:border-fg-muted hover:text-fg-secondary"
+        className="termx-no-drag mx-2 flex h-7 min-w-[140px] max-w-[300px] flex-1 items-center justify-between gap-2 overflow-hidden whitespace-nowrap rounded-[5px] border border-border-default bg-canvas px-2.5 text-[11px] text-fg-muted transition-colors hover:border-fg-muted hover:text-fg-secondary"
       >
-        <span className="flex items-center gap-1.5">
-          <Search className="h-3 w-3" />
-          <span>Buscar sessão ou comando...</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <Search className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">Buscar sessão ou comando...</span>
         </span>
-        <kbd className="rounded bg-elevated px-1 py-0.5 font-mono text-[10px] text-fg-secondary">Ctrl+P</kbd>
+        <kbd className="shrink-0 rounded bg-elevated px-1.5 py-0.5 font-mono text-[10px] leading-none text-fg-secondary">Ctrl+P</kbd>
       </button>
 
       {/* Right: Layout, MultiExec, Theme, Focus, Vault, flush Windows caption controls */}
-      <div className="termx-no-drag flex h-full items-center">
+      <div className="termx-no-drag flex h-full shrink-0 items-center">
         <div className="mr-1.5 flex items-center rounded-[5px] border border-border-subtle bg-canvas p-0.5">
           {layouts.map(({ mode, icon: Icon, label }) => (
             <button

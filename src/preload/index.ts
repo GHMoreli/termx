@@ -169,8 +169,14 @@ const api = {
     ipcRenderer.invoke(IPC.VAULT_CHANGE_PASSWORD, { oldPw, newPw }),
   vaultDisableMaster: (currentPw: string) => ipcRenderer.invoke(IPC.VAULT_DISABLE_MASTER, currentPw),
   vaultListCredentials: () => ipcRenderer.invoke(IPC.VAULT_LIST_CREDENTIALS),
-  vaultSaveCredential: (id: string | undefined, label: string, username: string, secret: string) =>
-    ipcRenderer.invoke(IPC.VAULT_SAVE_CREDENTIAL, { id, label, username, secret }),
+  vaultSaveCredential: (
+    id: string | undefined,
+    label: string,
+    username: string,
+    secret: string,
+    role?: import('../shared/types').CredentialRole,
+    notes?: string
+  ) => ipcRenderer.invoke(IPC.VAULT_SAVE_CREDENTIAL, { id, label, username, secret, role, notes }),
   vaultDeleteCredential: (id: string) => ipcRenderer.invoke(IPC.VAULT_DELETE_CREDENTIAL, id),
 
   // Sessions / Folders / Macros / Settings

@@ -342,8 +342,17 @@ export function registerIpcHandlers(services: MainServices): void {
   ipcMain.handle(IPC.VAULT_LIST_CREDENTIALS, () => vault.listCredentials());
   ipcMain.handle(
     IPC.VAULT_SAVE_CREDENTIAL,
-    (_e, args: { id?: string; label: string; username: string; secret: string }) =>
-      vault.saveCredential(args.id, args.label, args.username, args.secret)
+    (
+      _e,
+      args: {
+        id?: string;
+        label: string;
+        username: string;
+        secret: string;
+        role?: import('../../shared/types').CredentialRole;
+        notes?: string;
+      }
+    ) => vault.saveCredential(args.id, args.label, args.username, args.secret, args.role, args.notes)
   );
   ipcMain.handle(IPC.VAULT_DELETE_CREDENTIAL, (_e, id: string) => vault.deleteCredential(id));
 

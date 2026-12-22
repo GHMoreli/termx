@@ -5,6 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 import type {
   AppSettings,
   CredentialMeta,
+  CredentialRole,
   ExportBundle,
   ImportSummary,
   MacroConfig,
@@ -41,6 +42,8 @@ interface SecretEntry {
   label: string;
   username: string;
   secret: string;
+  role?: CredentialRole;
+  notes?: string;
   updatedAt: number;
 }
 
@@ -353,40 +356,92 @@ export class VaultStore {
   listCredentials(): CredentialMeta[] {
     if (!this.unlockedPayload) return [];
     return Object.values(this.unlockedPayload.secrets)
-      .map(({ id, label, username, updatedAt }) => ({ id, label, username, updatedAt }))
+      .map(({ id, label, username, role, notes, updatedAt }) => ({
+        id,
+        label,
+        username,
+        role: role ?? 'user',
+        notes,
+        updatedAt
+      }))
       .sort((a, b) => a.label.localeCompare(b.label));
   }
 
-  saveCredential(id: string | undefined, label: string, username: string, secret: string): CredentialMeta {
+  saveCredential(
+    id: string | undefined,
+    label: string,
+    username: string,
+    secret: string,
+    role?: CredentialRole,
+    notes?: string
+  ): CredentialMeta {
     if (!this.unlockedPayload) {
-      throw new Error('Vault is locked. Unlock the vault before saving credentials.');
+      throw new Error('Cofre bloqueado. Desbloqueie o cofre antes de salvar credenciais.');
+    }
+    const existing = id ? this.unlockedPayload.secrets[id] : undefined;
+    const finalSecret = secret || existing?.secret || '';
+    if (!finalSecret) {
+      throw new Error('Informe a senha para salvar o usuário.');
     }
     const credId = id || uuidv4();
     const now = Date.now();
+    const cleanNotes = notes?.trim() || undefined;
+    const finalRole: CredentialRole = role ?? existing?.role ?? 'user';
     this.unlockedPayload.secrets[credId] = {
       id: credId,
       label: label.trim() || username || 'Credential',
       username,
-      secret,
+      secret: finalSecret,
+      role: finalRole,
+      notes: cleanNotes,
       updatedAt: now
     };
     this.persistVault();
-    return { id: credId, label: this.unlockedPayload.secrets[credId].label, username, updatedAt: now };
+    return {
+      id: credId,
+      label: this.unlockedPayload.secrets[credId].label,
+      username,
+      role: finalRole,
+      notes: cleanNotes,
+      updatedAt: now
+    };
   }
 
   getSecret(id: string): string | undefined {
     if (!this.unlockedPayload) {
-      throw new Error('Vault is locked. Unlock the vault to read stored credentials.');
+      throw new Error('Cofre bloqueado. Desbloqueie o cofre para ler credenciais salvas.');
     }
     return this.unlockedPayload.secrets[id]?.secret;
   }
 
   deleteCredential(id: string): void {
     if (!this.unlockedPayload) {
-      throw new Error('Vault is locked');
+      throw new Error('Cofre bloqueado');
     }
     delete this.unlockedPayload.secrets[id];
     this.persistVault();
+
+    let sessionsChanged = false;
+    this.sessions = this.sessions.map((s) => {
+      if (
+        s.credentialId === id ||
+        s.vncPasswordCredentialId === id ||
+        s.passphraseCredentialId === id
+      ) {
+        sessionsChanged = true;
+        return {
+          ...s,
+          credentialId: s.credentialId === id ? undefined : s.credentialId,
+          vncPasswordCredentialId: s.vncPasswordCredentialId === id ? undefined : s.vncPasswordCredentialId,
+          passphraseCredentialId: s.passphraseCredentialId === id ? undefined : s.passphraseCredentialId,
+          updatedAt: Date.now()
+        };
+      }
+      return s;
+    });
+    if (sessionsChanged) {
+      atomicWriteJson(this.file('sessions.json'), this.sessions);
+    }
   }
 
   // --- Folders, Sessions, Tunnels, Macros, Settings ---

@@ -160,7 +160,9 @@ export interface TermxApi {
     id: string | undefined,
     label: string,
     username: string,
-    secret: string
+    secret: string,
+    role?: import('../shared/types').CredentialRole,
+    notes?: string
   ) => Promise<CredentialMeta>;
   vaultDeleteCredential: (id: string) => Promise<void>;
 

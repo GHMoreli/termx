@@ -1,8 +1,11 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Eye, EyeOff, FolderOpen, RefreshCw, X } from 'lucide-react';
 import type {
+  CredentialRole,
+  DeviceType,
   LocalShellType,
   SerialPortInfo,
+  SessionEnvironment,
   SessionProtocol,
   SshAuthType,
   SshBackend,
@@ -10,6 +13,15 @@ import type {
   XdmcpMode
 } from '../../../shared/types';
 import { useAppStore } from '../../store/useAppStore';
+import {
+  DEVICE_TYPE_META,
+  DEVICE_TYPE_ORDER,
+  ENV_META,
+  ENV_ORDER,
+  inferCredentialRole,
+  ROLE_META,
+  ROLE_ORDER
+} from '../../utils/credential-meta';
 import { PROTOCOL_META, PROTOCOL_ORDER } from '../../utils/protocol-meta';
 
 const DEFAULT_PORTS: Partial<Record<SessionProtocol, number>> = {
@@ -77,16 +89,23 @@ function SessionModalForm() {
   const [name, setName] = useState(e?.name ?? '');
   const [protocol, setProtocol] = useState<SessionProtocol>(initialProto);
   const [folderId, setFolderId] = useState<string>(e?.folderId ?? newSessionFolderId ?? '');
+  const [deviceType, setDeviceType] = useState<DeviceType | ''>(e?.deviceType ?? '');
+  const [environment, setEnvironment] = useState<SessionEnvironment | ''>(e?.environment ?? '');
+  const [notes, setNotes] = useState(e?.notes ?? '');
   const [localShell, setLocalShell] = useState<LocalShellType>(e?.localShell ?? 'pwsh');
   const [cwd, setCwd] = useState(e?.cwd ?? '');
 
+  const initialUser = e?.username ?? (e ? '' : 'root');
   const [host, setHost] = useState(e?.host ?? '');
   const [port, setPort] = useState(String(e?.port ?? DEFAULT_PORTS[initialProto] ?? 22));
-  const [username, setUsername] = useState(e?.username ?? (e ? '' : 'root'));
+  const [username, setUsername] = useState(initialUser);
   const [authType, setAuthType] = useState<SshAuthType>(e?.authType ?? 'password');
   const [sshBackend, setSshBackend] = useState<SshBackend>(e?.sshBackend ?? 'builtin');
   const [credentialId, setCredentialId] = useState(e?.credentialId ?? '');
   const [inlinePassword, setInlinePassword] = useState('');
+  const [inlineRole, setInlineRole] = useState<CredentialRole>(inferCredentialRole(initialUser));
+  const [inlineRoleTouched, setInlineRoleTouched] = useState(false);
+  const [inlineCredNotes, setInlineCredNotes] = useState('');
   const [showInlinePw, setShowInlinePw] = useState(false);
   const [privateKeyPath, setPrivateKeyPath] = useState(e?.privateKeyPath ?? '');
   const [jumpHostId, setJumpHostId] = useState(e?.jumpHostId ?? '');
@@ -164,7 +183,9 @@ function SessionModalForm() {
         undefined,
         credLabel,
         username.trim(),
-        inlinePassword
+        inlinePassword,
+        inlineRole,
+        inlineCredNotes.trim() || undefined
       );
       resolvedCredId = saved.id;
       await refreshVault();
@@ -175,6 +196,9 @@ function SessionModalForm() {
       name: name.trim(),
       folderId: folderId || null,
       protocol,
+      deviceType: deviceType || undefined,
+      environment: environment || undefined,
+      notes: notes.trim() || undefined,
       localShell: protocol === 'local' ? localShell : undefined,
       cwd: protocol === 'local' && cwd.trim() ? cwd.trim() : undefined,
       host: isNetwork ? host.trim() : undefined,
@@ -269,6 +293,83 @@ function SessionModalForm() {
             </Field>
           </div>
 
+          <Field label="Tipo de equipamento">
+            <div className="flex flex-wrap gap-1.5">
+              {DEVICE_TYPE_ORDER.map((dt) => {
+                const dm = DEVICE_TYPE_META[dt];
+                const Icon = dm.icon;
+                const active = deviceType === dt;
+                return (
+                  <button
+                    key={dt}
+                    type="button"
+                    data-device-pill={dt}
+                    onClick={() => {
+                      const next = active ? '' : dt;
+                      setDeviceType(next);
+                      if (!e && next && DEVICE_TYPE_META[next].isNetworkEquipment) {
+                        setSyntaxProfile('network');
+                      }
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-[4px] border px-2 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                      active
+                        ? `border-accent ${dm.badgeClass}`
+                        : 'border-border-subtle bg-canvas text-fg-secondary hover:bg-hover hover:text-fg-primary'
+                    }`}
+                  >
+                    <Icon className="h-3 w-3 shrink-0" />
+                    <span>{dm.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </Field>
+
+          <Field label="Ambiente">
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setEnvironment('')}
+                className={`rounded-[4px] border px-2 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                  environment === ''
+                    ? 'border-accent bg-accent-subtle text-accent-text'
+                    : 'border-border-subtle bg-canvas text-fg-secondary hover:bg-hover hover:text-fg-primary'
+                }`}
+              >
+                Nenhum
+              </button>
+              {ENV_ORDER.map((env) => {
+                const em = ENV_META[env];
+                const active = environment === env;
+                return (
+                  <button
+                    key={env}
+                    type="button"
+                    data-env-pill={env}
+                    onClick={() => setEnvironment(env)}
+                    className={`rounded-[4px] border px-2 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                      active
+                        ? `border-accent ${em.badgeClass}`
+                        : 'border-border-subtle bg-canvas text-fg-secondary hover:bg-hover hover:text-fg-primary'
+                    }`}
+                  >
+                    {em.label}
+                  </button>
+                );
+              })}
+            </div>
+          </Field>
+
+          <Field label="Notas da VM / Equipamento">
+            <textarea
+              rows={2}
+              value={notes}
+              onChange={(ev) => setNotes(ev.target.value)}
+              placeholder="Ex.: OLT GPON Paraíso, VLAN 1210 QinQ, uplink XGE0/0/1, janela de manutenção..."
+              className="surface-input resize-y"
+            />
+          </Field>
+
           {protocol === 'local' && (
             <div className="grid grid-cols-2 gap-3">
               <Field label="Shell">
@@ -312,7 +413,15 @@ function SessionModalForm() {
               </div>
               {protocol !== 'vnc' && protocol !== 'xdmcp' && (
                 <Field label="Usuário">
-                  <input value={username} onChange={(ev) => setUsername(ev.target.value)} className="surface-input" />
+                  <input
+                    value={username}
+                    onChange={(ev) => {
+                      const next = ev.target.value;
+                      setUsername(next);
+                      if (!inlineRoleTouched) setInlineRole(inferCredentialRole(next));
+                    }}
+                    className="surface-input font-mono"
+                  />
                 </Field>
               )}
             </>
@@ -388,11 +497,14 @@ function SessionModalForm() {
                   className="surface-input"
                 >
                   <option value="">Solicitar ao conectar</option>
-                  {credentials.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.label} ({c.username || 'sem usuário'})
-                    </option>
-                  ))}
+                  {credentials.map((c) => {
+                    const rm = ROLE_META[c.role ?? inferCredentialRole(c.username)];
+                    return (
+                      <option key={c.id} value={c.id}>
+                        [{rm.shortLabel}] {c.label} ({c.username || 'sem usuário'})
+                      </option>
+                    );
+                  })}
                 </select>
               </Field>
               <Field
@@ -424,6 +536,41 @@ function SessionModalForm() {
                   </button>
                 </div>
               </Field>
+              {inlinePassword && vaultStatus.unlocked && (
+                <div className="space-y-2 rounded-[5px] border border-border-subtle bg-canvas p-2.5 sm:col-span-2">
+                  <div className="flex flex-wrap gap-1">
+                    {ROLE_ORDER.map((r) => {
+                      const rm = ROLE_META[r];
+                      const Icon = rm.icon;
+                      const active = inlineRole === r;
+                      return (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => {
+                            setInlineRole(r);
+                            setInlineRoleTouched(true);
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-[4px] border px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap transition-colors ${
+                            active
+                              ? `border-accent ${rm.badgeClass}`
+                              : 'border-border-subtle bg-surface text-fg-secondary hover:bg-hover'
+                          }`}
+                        >
+                          <Icon className="h-2.5 w-2.5 shrink-0" />
+                          <span>{rm.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <input
+                    value={inlineCredNotes}
+                    onChange={(ev) => setInlineCredNotes(ev.target.value)}
+                    placeholder="Nota opcional do usuário (ex.: conta de manutenção ou somente leitura)"
+                    className="surface-input py-1 text-[11px]"
+                  />
+                </div>
+              )}
             </div>
           )}
 
@@ -537,7 +684,7 @@ function SessionModalForm() {
                   className="surface-input w-32 py-1 text-[11px]"
                 >
                   <option value="syslog">Logs / Syslog</option>
-                  <option value="network">Rede (Cisco/MK)</option>
+                  <option value="network">Rede / ISP (OLT/Huawei/MK)</option>
                   <option value="unix">Unix / Shell</option>
                   <option value="off">Desativado</option>
                 </select>

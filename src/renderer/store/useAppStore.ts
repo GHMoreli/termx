@@ -509,7 +509,7 @@ export const useAppStore = create<AppState>((set, get) => {
     splitRatioY: 0.5,
     activePane: 0,
     sidebarOpen: true,
-    sidebarWidth: 272,
+    sidebarWidth: 292,
     sidebarView: 'sessions',
 
     followTerminalCwd: true,
@@ -697,7 +697,7 @@ export const useAppStore = create<AppState>((set, get) => {
     setSplitRatioY: (r) => set({ splitRatioY: Math.max(0.2, Math.min(0.8, r)) }),
     setActivePane: (paneIndex) => set({ activePane: paneIndex }),
     setSidebarOpen: (open) => set({ sidebarOpen: open }),
-    setSidebarWidth: (w) => set({ sidebarWidth: Math.max(220, Math.min(460, w)) }),
+    setSidebarWidth: (w) => set({ sidebarWidth: Math.max(252, Math.min(480, w)) }),
     setSidebarView: (view) => set({ sidebarView: view, sidebarOpen: true }),
     setFollowTerminalCwd: (follow) => set({ followTerminalCwd: follow }),
     notifyTerminalCwd: (connectionId, path) =>

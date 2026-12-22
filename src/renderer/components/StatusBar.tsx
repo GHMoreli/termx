@@ -107,7 +107,7 @@ export function StatusBar() {
             className="rounded border border-transparent bg-transparent px-1 text-[11px] text-fg-secondary outline-none hover:border-border-default hover:text-fg-primary"
           >
             <option value="syslog" className="bg-surface text-fg-primary">Syntax: Logs</option>
-            <option value="network" className="bg-surface text-fg-primary">Syntax: Rede</option>
+            <option value="network" className="bg-surface text-fg-primary">Syntax: Rede/ISP</option>
             <option value="unix" className="bg-surface text-fg-primary">Syntax: Unix</option>
             <option value="off" className="bg-surface text-fg-primary">Syntax: Off</option>
           </select>

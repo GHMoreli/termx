@@ -11,19 +11,29 @@ import {
   Plus,
   RefreshCw,
   Search,
+  StickyNote,
   Trash2,
   Upload,
-  UserCog
+  UserCog,
+  X
 } from 'lucide-react';
 import type { SessionConfig, SessionFolder } from '../../../shared/types';
 import { useAppStore } from '../../store/useAppStore';
+import {
+  DEVICE_TYPE_META,
+  ENV_META,
+  inferCredentialRole,
+  ROLE_META
+} from '../../utils/credential-meta';
 import { PROTOCOL_META } from '../../utils/protocol-meta';
 
-type ProtocolFilter = 'all' | 'ssh' | 'desktop' | 'serial' | 'webftp' | 'local';
+type ProtocolFilter = 'all' | 'ssh' | 'network' | 'vms' | 'desktop' | 'serial' | 'webftp' | 'local';
 
 const PROTOCOL_CHIPS: Array<{ id: ProtocolFilter; label: string }> = [
   { id: 'all', label: 'Todos' },
   { id: 'ssh', label: 'SSH' },
+  { id: 'network', label: 'OLT/Rede' },
+  { id: 'vms', label: 'VMs' },
   { id: 'desktop', label: 'Desktop' },
   { id: 'serial', label: 'Serial' },
   { id: 'webftp', label: 'Web/FTP' },
@@ -33,6 +43,13 @@ const PROTOCOL_CHIPS: Array<{ id: ProtocolFilter; label: string }> = [
 function matchesProtocolFilter(session: SessionConfig, filter: ProtocolFilter): boolean {
   if (filter === 'all') return true;
   if (filter === 'ssh') return ['ssh', 'scp', 'mosh', 'telnet', 'rlogin', 'rsh'].includes(session.protocol);
+  if (filter === 'network') {
+    return (
+      (session.deviceType ? DEVICE_TYPE_META[session.deviceType].isNetworkEquipment : false) ||
+      session.protocol === 'telnet'
+    );
+  }
+  if (filter === 'vms') return session.deviceType === 'vm' || session.deviceType === 'server';
   if (filter === 'desktop') return ['rdp', 'vnc', 'xdmcp'].includes(session.protocol);
   if (filter === 'serial') return session.protocol === 'serial';
   if (filter === 'webftp') return session.protocol === 'web' || session.protocol === 'ftp';
@@ -91,7 +108,12 @@ export function SessionTree() {
       return (
         s.name.toLowerCase().includes(normalized) ||
         (s.host && s.host.toLowerCase().includes(normalized)) ||
-        (s.username && s.username.toLowerCase().includes(normalized))
+        (s.username && s.username.toLowerCase().includes(normalized)) ||
+        (s.notes && s.notes.toLowerCase().includes(normalized)) ||
+        (s.environment && s.environment.toLowerCase().includes(normalized)) ||
+        (s.environment && ENV_META[s.environment].label.toLowerCase().includes(normalized)) ||
+        (s.deviceType && s.deviceType.toLowerCase().includes(normalized)) ||
+        (s.deviceType && DEVICE_TYPE_META[s.deviceType].label.toLowerCase().includes(normalized))
       );
     });
   }, [sessions, normalized, protoFilter]);
@@ -141,7 +163,13 @@ export function SessionTree() {
   const renderSessionRow = (session: SessionConfig) => {
     const confirming = confirmDeleteId === session.id;
     const meta = PROTOCOL_META[session.protocol];
-    const Icon = meta.icon;
+    const deviceMeta = session.deviceType ? DEVICE_TYPE_META[session.deviceType] : undefined;
+    const envMeta = session.environment ? ENV_META[session.environment] : undefined;
+    const boundCred = session.credentialId ? credentials.find((c) => c.id === session.credentialId) : undefined;
+    const roleMeta = boundCred ? ROLE_META[boundCred.role ?? inferCredentialRole(boundCred.username)] : undefined;
+    const Icon = deviceMeta ? deviceMeta.icon : meta.icon;
+    const iconBadgeClass = deviceMeta ? deviceMeta.badgeClass : meta.badgeClass;
+
     return (
       <div
         key={session.id}
@@ -151,19 +179,38 @@ export function SessionTree() {
           e.stopPropagation();
           setContextMenu({ session, x: e.clientX, y: e.clientY });
         }}
-        className="density-row group flex cursor-pointer items-center justify-between rounded-[4px] px-2 text-[12px] hover:bg-hover"
+        title={session.notes ? `${session.name} — ${session.notes}` : session.name}
+        className="density-row group flex cursor-pointer items-center justify-between gap-1 rounded-[4px] px-2 text-[12px] hover:bg-hover"
       >
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-start gap-2">
           <span
-            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] ${meta.badgeClass}`}
-            title={meta.shortLabel}
+            className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] ${iconBadgeClass}`}
+            title={deviceMeta ? `${deviceMeta.label} · ${meta.shortLabel}` : meta.shortLabel}
           >
             <Icon className="h-3.5 w-3.5" />
           </span>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 items-center gap-1">
               <span className="truncate font-medium text-fg-primary">{session.name}</span>
-              {session.credentialId && (
+              {envMeta && (
+                <span className={`shrink-0 rounded px-1 py-0.2 text-[9px] font-semibold leading-tight ${envMeta.badgeClass}`}>
+                  {envMeta.shortLabel}
+                </span>
+              )}
+              {deviceMeta && (
+                <span className={`shrink-0 rounded px-1 py-0.2 text-[9px] font-medium leading-tight ${deviceMeta.badgeClass}`}>
+                  {deviceMeta.shortLabel}
+                </span>
+              )}
+              {roleMeta && (
+                <span
+                  title={`Usuário vinculado: ${boundCred?.label} (${roleMeta.label})`}
+                  className={`shrink-0 rounded px-1 py-0.2 text-[9px] font-semibold leading-tight ${roleMeta.badgeClass}`}
+                >
+                  {roleMeta.shortLabel}
+                </span>
+              )}
+              {session.credentialId && !roleMeta && (
                 <KeyRound className="h-2.5 w-2.5 shrink-0 text-status-ok" aria-label="Credencial salva" />
               )}
             </div>
@@ -176,20 +223,38 @@ export function SessionTree() {
                     ? session.webUrl
                     : `${meta.shortLabel} · ${session.username ? `${session.username}@` : ''}${session.host}:${session.port ?? ''}`}
             </div>
+            {session.notes && (
+              <div className="mt-0.5 flex min-w-0 items-center gap-1 text-[10px] text-fg-muted/90">
+                <StickyNote className="h-2.5 w-2.5 shrink-0" />
+                <span className="truncate">{session.notes}</span>
+              </div>
+            )}
           </div>
         </div>
 
-        <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex">
+        <div className={`${confirming ? 'flex' : 'hidden group-hover:flex'} shrink-0 items-center gap-0.5`}>
           {confirming ? (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                void handleDeleteSession(session);
-              }}
-              className="rounded bg-danger-bg px-1.5 py-0.5 text-[10px] font-medium text-danger-text"
-            >
-              Confirmar
-            </button>
+            <>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleDeleteSession(session);
+                }}
+                className="rounded bg-danger-bg px-1.5 py-0.5 text-[10px] font-medium text-danger-text whitespace-nowrap"
+              >
+                Confirmar
+              </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setConfirmDeleteId(null);
+                }}
+                title="Cancelar"
+                className="rounded p-0.5 text-fg-muted hover:bg-hover hover:text-fg-primary"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </>
           ) : (
             <>
               {canSwitchUser(session) && (
@@ -332,9 +397,13 @@ export function SessionTree() {
         </form>
 
         <div className="flex items-center gap-1">
-          <button onClick={() => openSessionModal(null)} className="btn-primary flex-1 py-1 text-[11px]">
-            <Plus className="h-3.5 w-3.5" />
-            <span>Nova sessão</span>
+          <button
+            data-testid="sidebar-new-session"
+            onClick={() => openSessionModal(null)}
+            className="btn-primary h-7 min-w-0 flex-1 px-2 py-0 text-[11px]"
+          >
+            <Plus className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Nova sessão</span>
           </button>
           <button
             onClick={() => {
@@ -342,25 +411,33 @@ export function SessionTree() {
               setNewFolderName('');
             }}
             title="Nova pasta"
-            className="btn-secondary p-1.5"
+            aria-label="Nova pasta"
+            className="btn-secondary h-7 w-7 shrink-0 p-0"
           >
             <FolderPlus className="h-3.5 w-3.5" />
           </button>
           <button
             onClick={() => void handleImport()}
             title="Importar arquivo (.json, .mxtsessions, .ini)"
-            className="btn-secondary p-1.5"
+            aria-label="Importar arquivo"
+            className="btn-secondary h-7 w-7 shrink-0 p-0"
           >
             <Upload className="h-3.5 w-3.5" />
           </button>
           <button
             onClick={() => void runAutoImport(true)}
             title="Sincronizar automaticamente MobaXterm / PuTTY / ~/.ssh/config"
-            className="btn-secondary p-1.5"
+            aria-label="Sincronizar sessões"
+            className="btn-secondary h-7 w-7 shrink-0 p-0"
           >
             <RefreshCw className="h-3.5 w-3.5" />
           </button>
-          <button onClick={() => void handleExport()} title="Exportar sessões (.json)" className="btn-secondary p-1.5">
+          <button
+            onClick={() => void handleExport()}
+            title="Exportar sessões (.json)"
+            aria-label="Exportar sessões"
+            className="btn-secondary h-7 w-7 shrink-0 p-0"
+          >
             <Download className="h-3.5 w-3.5" />
           </button>
         </div>
@@ -378,28 +455,29 @@ export function SessionTree() {
               placeholder={newFolderParent ? 'Nome da subpasta...' : 'Nome da pasta...'}
               className="surface-input"
             />
-            <button onClick={() => void handleCreateFolder()} className="btn-primary px-2 py-1 text-[11px]">
+            <button onClick={() => void handleCreateFolder()} className="btn-primary h-7 px-2 py-0 text-[11px]">
               OK
             </button>
           </div>
         )}
 
         <div className="relative">
-          <Search className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-fg-muted" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-muted" />
           <input
+            data-testid="sidebar-filter-input"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder="Filtrar sessões..."
-            className="surface-input pl-7"
+            placeholder="Filtrar nome, IP, usuário, nota..."
+            className="surface-input pl-8"
           />
         </div>
 
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap gap-1" data-testid="sidebar-filter-chips">
           {PROTOCOL_CHIPS.map((chip) => (
             <button
               key={chip.id}
               onClick={() => setProtoFilter(chip.id)}
-              className={`rounded-[4px] border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+              className={`rounded-[4px] border px-2 py-0.5 text-[10px] font-medium whitespace-nowrap transition-colors ${
                 protoFilter === chip.id
                   ? 'border-accent bg-accent-subtle text-accent-text'
                   : 'border-border-subtle bg-canvas text-fg-muted hover:text-fg-primary'
@@ -444,11 +522,11 @@ export function SessionTree() {
       {contextMenu && (
         <div
           style={{
-            left: Math.min(contextMenu.x, window.innerWidth - 220),
-            top: Math.min(contextMenu.y, window.innerHeight - 280)
+            left: Math.min(contextMenu.x, window.innerWidth - 252),
+            top: Math.min(contextMenu.y, window.innerHeight - 300)
           }}
           onClick={(e) => e.stopPropagation()}
-          className="popover-surface fixed z-50 w-52 rounded-[6px] py-1 text-[12px]"
+          className="popover-surface fixed z-50 w-60 rounded-[6px] py-1 text-[12px]"
         >
           <button
             onClick={() => {
@@ -481,20 +559,28 @@ export function SessionTree() {
                   <div className="px-3 py-0.5 text-[10px] font-medium uppercase tracking-wider text-fg-muted">
                     Usuários salvos
                   </div>
-                  {credentials.slice(0, 6).map((c) => (
-                    <button
-                      key={c.id}
-                      onClick={() => {
-                        const s = contextMenu.session;
-                        setContextMenu(null);
-                        void openSession(s, undefined, undefined, c.username || s.username, c.id);
-                      }}
-                      className="flex w-full items-center justify-between px-3 py-1 text-left text-[11px] text-fg-secondary hover:bg-hover hover:text-fg-primary"
-                    >
-                      <span className="truncate">{c.label}</span>
-                      <span className="ml-2 shrink-0 font-mono text-[10px] text-fg-muted">{c.username}</span>
-                    </button>
-                  ))}
+                  {credentials.slice(0, 8).map((c) => {
+                    const rm = ROLE_META[c.role ?? inferCredentialRole(c.username)];
+                    return (
+                      <button
+                        key={c.id}
+                        onClick={() => {
+                          const s = contextMenu.session;
+                          setContextMenu(null);
+                          void openSession(s, undefined, undefined, c.username || s.username, c.id);
+                        }}
+                        className="flex w-full items-center justify-between gap-2 px-3 py-1 text-left text-[11px] text-fg-secondary hover:bg-hover hover:text-fg-primary"
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span className={`shrink-0 rounded px-1 py-0.2 text-[9px] font-semibold ${rm.badgeClass}`}>
+                            {rm.shortLabel}
+                          </span>
+                          <span className="truncate">{c.label}</span>
+                        </span>
+                        <span className="shrink-0 font-mono text-[10px] text-fg-muted">{c.username}</span>
+                      </button>
+                    );
+                  })}
                 </>
               )}
             </>

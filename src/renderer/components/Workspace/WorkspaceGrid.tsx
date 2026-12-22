@@ -11,11 +11,18 @@ import {
   Radio,
   RefreshCw,
   Send,
+  StickyNote,
   Terminal,
   X
 } from 'lucide-react';
 import type { SessionProtocol } from '../../../shared/types';
 import { useAppStore, type EditorTab, type TerminalTab, type WorkspaceTab } from '../../store/useAppStore';
+import {
+  DEVICE_TYPE_META,
+  ENV_META,
+  inferCredentialRole,
+  ROLE_META
+} from '../../utils/credential-meta';
 import { PROTOCOL_META } from '../../utils/protocol-meta';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { DiffToolTab } from './DiffToolTab';
@@ -80,6 +87,7 @@ function StartView({ paneIndex }: { paneIndex: number }) {
   const {
     detectedShells,
     sessions,
+    credentials,
     openLocalShell,
     openSession,
     openQuickConnect,
@@ -182,27 +190,55 @@ function StartView({ paneIndex }: { paneIndex: number }) {
               <div className="divide-y divide-border-subtle overflow-hidden rounded-[6px] border border-border-subtle bg-surface">
                 {recent.map((s) => {
                   const meta = PROTOCOL_META[s.protocol];
-                  const Icon = meta.icon;
+                  const deviceMeta = s.deviceType ? DEVICE_TYPE_META[s.deviceType] : undefined;
+                  const envMeta = s.environment ? ENV_META[s.environment] : undefined;
+                  const boundCred = s.credentialId ? credentials.find((c) => c.id === s.credentialId) : undefined;
+                  const roleMeta = boundCred ? ROLE_META[boundCred.role ?? inferCredentialRole(boundCred.username)] : undefined;
+                  const Icon = deviceMeta ? deviceMeta.icon : meta.icon;
+                  const iconBadgeClass = deviceMeta ? deviceMeta.badgeClass : meta.badgeClass;
                   return (
                     <button
                       key={s.id}
                       onClick={() => void openSession(s, paneIndex)}
-                      className="flex w-full items-center justify-between px-3 py-2 text-left text-[12px] transition-colors hover:bg-hover"
+                      className="flex w-full items-start justify-between gap-2 px-3 py-2 text-left text-[12px] transition-colors hover:bg-hover"
                     >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] ${meta.badgeClass}`}>
+                      <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                        <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] ${iconBadgeClass}`}>
                           <Icon className="h-3.5 w-3.5" />
                         </span>
-                        <div className="min-w-0">
-                          <div className="truncate font-medium text-fg-primary">{s.name}</div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate font-medium text-fg-primary">{s.name}</span>
+                            {envMeta && (
+                              <span className={`rounded px-1 py-0.2 text-[9px] font-semibold ${envMeta.badgeClass}`}>
+                                {envMeta.shortLabel}
+                              </span>
+                            )}
+                            {deviceMeta && (
+                              <span className={`rounded px-1 py-0.2 text-[9px] font-medium ${deviceMeta.badgeClass}`}>
+                                {deviceMeta.shortLabel}
+                              </span>
+                            )}
+                            {roleMeta && (
+                              <span className={`rounded px-1 py-0.2 text-[9px] font-semibold ${roleMeta.badgeClass}`}>
+                                {roleMeta.shortLabel}
+                              </span>
+                            )}
+                          </div>
                           {(s.host || s.serialPort || s.webUrl) && (
                             <div className="truncate font-mono text-[10px] text-fg-muted">
                               {s.host ? `${s.username ? `${s.username}@` : ''}${s.host}${s.port ? `:${s.port}` : ''}` : s.serialPort || s.webUrl}
                             </div>
                           )}
+                          {s.notes && (
+                            <div className="mt-0.5 flex min-w-0 items-center gap-1 text-[10px] text-fg-muted/90">
+                              <StickyNote className="h-2.5 w-2.5 shrink-0" />
+                              <span className="truncate">{s.notes}</span>
+                            </div>
+                          )}
                         </div>
                       </div>
-                      <span className={`ml-3 shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase ${meta.badgeClass}`}>
+                      <span className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase ${meta.badgeClass}`}>
                         {meta.shortLabel}
                       </span>
                     </button>

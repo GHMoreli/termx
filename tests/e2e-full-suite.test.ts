@@ -21,6 +21,7 @@ import { formatSftpError, SFTP_TARGET_EXISTS_PREFIX, SftpManager } from '../src/
 import { SshManager } from '../src/main/services/ssh-manager';
 import { TunnelManager } from '../src/main/services/tunnel-manager';
 import { VaultStore, type DpapiCryptoAdapter } from '../src/main/services/vault-store';
+import { inferCredentialRole } from '../src/renderer/utils/credential-meta';
 import type { SessionConfig } from '../src/shared/types';
 
 function createMockDpapi(available = true): DpapiCryptoAdapter {
@@ -428,6 +429,73 @@ describe('SFTP full CRUD + rename collision/overwrite + SSH auth modes + Tunnels
       ssh.disconnectAll();
       await new Promise<void>((r) => sshServer.close(() => r()));
       await new Promise<void>((r) => echoServer.close(() => r()));
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('persists credential roles/notes, preserves password on empty edit, unbinds deleted refs, and stores ISP session metadata', () => {
+    const tmpRoot = mkdtempSync(join(tmpdir(), 'termx-roles-'));
+    try {
+      const vault = new VaultStore(tmpRoot, false, createMockDpapi(true));
+      const roCred = vault.saveCredential(
+        undefined,
+        'OLT NOC',
+        'noc_readonly',
+        'secret-ro',
+        'readonly',
+        'Somente leitura para consulta GPON'
+      );
+      expect(roCred.role).toBe('readonly');
+      expect(roCred.notes).toBe('Somente leitura para consulta GPON');
+
+      // Update metadata with empty secret -> password must remain intact
+      const updated = vault.saveCredential(
+        roCred.id,
+        'OLT NOC GPON',
+        'noc_readonly',
+        '',
+        'admin',
+        'Atualizado para manutenção'
+      );
+      expect(updated.role).toBe('admin');
+      expect(updated.notes).toBe('Atualizado para manutenção');
+      expect(vault.getSecret(roCred.id)).toBe('secret-ro');
+
+      // Session with deviceType, environment, notes and bound credentialId
+      const sess = vault.saveSession({
+        name: 'OLT-Paraiso-01',
+        folderId: null,
+        protocol: 'ssh',
+        host: '10.255.0.10',
+        port: 22,
+        username: 'noc_readonly',
+        authType: 'password',
+        credentialId: roCred.id,
+        deviceType: 'olt',
+        environment: 'prod',
+        notes: 'VLAN 1210 QinQ · Uplink XGE0/0/1',
+        syntaxHighlight: true,
+        syntaxProfile: 'network',
+        autoOpenSftp: false,
+        enableMonitor: true
+      });
+      expect(sess.deviceType).toBe('olt');
+      expect(sess.environment).toBe('prod');
+      expect(sess.notes).toBe('VLAN 1210 QinQ · Uplink XGE0/0/1');
+
+      // Deleting credential unbinds dangling credentialId from sessions
+      vault.deleteCredential(roCred.id);
+      expect(vault.listCredentials().find((c) => c.id === roCred.id)).toBeUndefined();
+      const reloadedSession = vault.getAllCollections().sessions.find((s) => s.id === sess.id);
+      expect(reloadedSession?.credentialId).toBeUndefined();
+
+      // Role inference
+      expect(inferCredentialRole('root')).toBe('root');
+      expect(inferCredentialRole('admin_isp')).toBe('admin');
+      expect(inferCredentialRole('viewer_ro')).toBe('readonly');
+      expect(inferCredentialRole('svc_backup')).toBe('service');
+      expect(inferCredentialRole('moreli')).toBe('user');
+    } finally {
       rmSync(tmpRoot, { recursive: true, force: true });
     }
   });

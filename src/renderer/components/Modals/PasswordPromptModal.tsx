@@ -1,6 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Eye, EyeOff, KeyRound, Lock, User, X } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Lock, StickyNote, Trash2, User, X } from 'lucide-react';
+import type { CredentialRole } from '../../../shared/types';
 import { useAppStore } from '../../store/useAppStore';
+import {
+  DEVICE_TYPE_META,
+  ENV_META,
+  inferCredentialRole,
+  ROLE_META,
+  ROLE_ORDER
+} from '../../utils/credential-meta';
 import { PROTOCOL_META } from '../../utils/protocol-meta';
 
 export function PasswordPromptModal() {
@@ -22,17 +30,26 @@ export function PasswordPromptModal() {
   const [selectedCredId, setSelectedCredId] = useState<string>('');
   const [saveToVault, setSaveToVault] = useState(true);
   const [credLabel, setCredLabel] = useState('');
+  const [credRole, setCredRole] = useState<CredentialRole>('user');
+  const [credRoleTouched, setCredRoleTouched] = useState(false);
+  const [credNotes, setCredNotes] = useState('');
+  const [confirmDeleteCredId, setConfirmDeleteCredId] = useState<string | null>(null);
   const [setAsDefault, setSetAsDefault] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (!passwordPrompt) return;
     const { session } = passwordPrompt;
-    setUsername(session.username || 'root');
+    const initialUser = session.username || 'root';
+    setUsername(initialUser);
     setPassword('');
     setShowPassword(false);
     setSelectedCredId('');
-    setCredLabel(session.name ? `${session.name} (${session.username || 'root'})` : '');
+    setCredLabel(session.name ? `${session.name} (${initialUser})` : '');
+    setCredRole(inferCredentialRole(initialUser));
+    setCredRoleTouched(false);
+    setCredNotes('');
+    setConfirmDeleteCredId(null);
     setSaveToVault(vaultStatus.unlocked);
     setSetAsDefault(false);
   }, [passwordPrompt, vaultStatus.unlocked]);
@@ -61,6 +78,18 @@ export function PasswordPromptModal() {
     }
   };
 
+  const handleConfirmDeleteCred = async (credId: string) => {
+    try {
+      await window.termx.vaultDeleteCredential(credId);
+      setConfirmDeleteCredId(null);
+      if (selectedCredId === credId) setSelectedCredId('');
+      await Promise.all([refreshVault(), refreshCollections()]);
+      addToast('info', 'Usuário removido do cofre');
+    } catch (err) {
+      addToast('error', err instanceof Error ? err.message : 'Falha ao excluir usuário');
+    }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (selectedCredId && !password) {
@@ -74,7 +103,14 @@ export function PasswordPromptModal() {
       let boundCredId: string | undefined;
       if (saveToVault && password && vaultStatus.unlocked) {
         const finalLabel = credLabel.trim() || `${session.name} (${effectiveUser})`;
-        const saved = await window.termx.vaultSaveCredential(undefined, finalLabel, effectiveUser, password);
+        const saved = await window.termx.vaultSaveCredential(
+          undefined,
+          finalLabel,
+          effectiveUser,
+          password,
+          credRole,
+          credNotes.trim() || undefined
+        );
         boundCredId = saved.id;
         await refreshVault();
         addToast('success', `Credencial "${saved.label}" salva no cofre`);
@@ -103,11 +139,11 @@ export function PasswordPromptModal() {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4">
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className="popover-surface w-full max-w-md rounded-[8px]"
+        className="popover-surface flex max-h-[90vh] w-full max-w-lg flex-col rounded-[8px]"
       >
         <div className="flex items-center justify-between border-b border-border-subtle px-4 py-3">
           <div className="flex min-w-0 items-center gap-2 text-[13px] font-semibold text-fg-primary">
-            <span className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${meta.badgeClass}`}>
+            <span className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${meta.badgeClass}`}>
               {meta.shortLabel}
             </span>
             <span className="truncate">
@@ -124,10 +160,36 @@ export function PasswordPromptModal() {
           </button>
         </div>
 
-        <div className="space-y-3.5 p-4 text-[12px]">
-          <div className="rounded-[5px] border border-border-subtle bg-canvas px-3 py-2 font-mono text-[11px] text-fg-secondary">
-            {session.host}:{session.port ?? ''}
+        <div className="flex-1 space-y-3.5 overflow-y-auto p-4 text-[12px]">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[5px] border border-border-subtle bg-canvas px-3 py-2 font-mono text-[11px] text-fg-secondary">
+            <span>
+              {session.host}:{session.port ?? ''}
+            </span>
+            <div className="flex items-center gap-1.5 font-sans">
+              {session.deviceType && (() => {
+                const dm = DEVICE_TYPE_META[session.deviceType];
+                const DmIcon = dm.icon;
+                return (
+                  <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium ${dm.badgeClass}`}>
+                    <DmIcon className="h-2.5 w-2.5" />
+                    <span>{dm.label}</span>
+                  </span>
+                );
+              })()}
+              {session.environment && (
+                <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${ENV_META[session.environment].badgeClass}`}>
+                  {ENV_META[session.environment].shortLabel}
+                </span>
+              )}
+            </div>
           </div>
+
+          {session.notes && (
+            <div className="flex items-start gap-2 rounded-[5px] border border-status-warn-border bg-status-warn-bg px-3 py-2 text-[11px] text-status-warn-text">
+              <StickyNote className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span className="break-words">{session.notes}</span>
+            </div>
+          )}
 
           {/* Saved credentials quick picker */}
           {vaultStatus.unlocked && credentials.length > 0 && (
@@ -139,9 +201,12 @@ export function PasswordPromptModal() {
                 </span>
                 <span className="text-[10px] text-fg-muted">1 clique para conectar</span>
               </div>
-              <div className="max-h-36 space-y-1 overflow-y-auto rounded-[5px] border border-border-subtle bg-canvas p-1.5">
+              <div className="max-h-44 space-y-1 overflow-y-auto rounded-[5px] border border-border-subtle bg-canvas p-1.5">
                 {credentials.map((cred) => {
                   const active = selectedCredId === cred.id;
+                  const confirming = confirmDeleteCredId === cred.id;
+                  const rm = ROLE_META[cred.role ?? inferCredentialRole(cred.username)];
+                  const RoleIcon = rm.icon;
                   const hostMatch =
                     cred.label.toLowerCase().includes(session.name.toLowerCase()) ||
                     (session.host && cred.label.toLowerCase().includes(session.host.toLowerCase()));
@@ -149,38 +214,89 @@ export function PasswordPromptModal() {
                     <div
                       key={cred.id}
                       onClick={() => {
+                        if (confirming) return;
                         setSelectedCredId(cred.id);
                         if (cred.username) setUsername(cred.username);
                         setPassword('');
                       }}
-                      className={`flex cursor-pointer items-center justify-between rounded-[4px] px-2.5 py-1.5 transition-colors ${
-                        active ? 'bg-accent-subtle text-fg-primary' : 'hover:bg-hover'
+                      className={`flex cursor-pointer items-center justify-between gap-2 rounded-[4px] border px-2.5 py-1.5 transition-colors ${
+                        confirming
+                          ? 'border-danger-border bg-danger-bg'
+                          : active
+                            ? 'border-accent bg-accent-subtle text-fg-primary'
+                            : 'border-transparent hover:bg-hover'
                       }`}
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="truncate font-medium text-fg-primary">{cred.label}</span>
+                          <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-semibold whitespace-nowrap ${rm.badgeClass}`}>
+                            <RoleIcon className="h-2.5 w-2.5 shrink-0" />
+                            <span>{rm.label}</span>
+                          </span>
                           {hostMatch && (
-                            <span className="rounded bg-status-ok-bg px-1 text-[9px] font-medium text-status-ok-text">
+                            <span className="rounded bg-status-ok-bg px-1 py-0.5 text-[9px] font-medium text-status-ok-text">
                               sugerida
                             </span>
                           )}
                         </div>
-                        <div className="font-mono text-[10px] text-fg-muted">
-                          {cred.username || 'sem usuário'}
+                        <div className="flex items-center gap-2 font-mono text-[10px] text-fg-muted">
+                          <span className="shrink-0">{cred.username || 'sem usuário'}</span>
+                          {cred.notes && <span className="truncate font-sans opacity-80">· {cred.notes}</span>}
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        disabled={submitting}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleUseSavedCred(cred.id, cred.username);
-                        }}
-                        className="btn-secondary ml-2 shrink-0 py-0.5 text-[10px]"
-                      >
-                        Usar
-                      </button>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {confirming ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleConfirmDeleteCred(cred.id);
+                              }}
+                              className="btn-danger px-1.5 py-0.5 text-[10px]"
+                            >
+                              Confirmar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setConfirmDeleteCredId(null);
+                              }}
+                              className="btn-ghost px-1.5 py-0.5 text-[10px]"
+                            >
+                              Cancelar
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              disabled={submitting}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleUseSavedCred(cred.id, cred.username);
+                              }}
+                              className="btn-secondary px-2 py-0.5 text-[10px]"
+                            >
+                              Usar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setConfirmDeleteCredId(cred.id);
+                              }}
+                              title="Excluir usuário"
+                              aria-label={`Excluir ${cred.label}`}
+                              className="rounded p-1 text-fg-muted hover:bg-danger-bg hover:text-danger-text"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
@@ -213,8 +329,10 @@ export function PasswordPromptModal() {
               <input
                 value={username}
                 onChange={(e) => {
-                  setUsername(e.target.value);
+                  const next = e.target.value;
+                  setUsername(next);
                   setSelectedCredId('');
+                  if (!credRoleTouched) setCredRole(inferCredentialRole(next));
                 }}
                 placeholder="root, moreli, admin..."
                 className="surface-input font-mono"
@@ -267,12 +385,45 @@ export function PasswordPromptModal() {
                 </span>
               </label>
               {saveToVault && (
-                <input
-                  value={credLabel}
-                  onChange={(e) => setCredLabel(e.target.value)}
-                  placeholder="Rótulo opcional (ex.: VM-ParkNm moreli)"
-                  className="surface-input py-1 text-[11px]"
-                />
+                <div className="space-y-2 pt-0.5">
+                  <input
+                    value={credLabel}
+                    onChange={(e) => setCredLabel(e.target.value)}
+                    placeholder="Rótulo opcional (ex.: VM-ParkNm moreli)"
+                    className="surface-input py-1 text-[11px]"
+                  />
+                  <div className="flex flex-wrap gap-1">
+                    {ROLE_ORDER.map((r) => {
+                      const rm = ROLE_META[r];
+                      const Icon = rm.icon;
+                      const active = credRole === r;
+                      return (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => {
+                            setCredRole(r);
+                            setCredRoleTouched(true);
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-[4px] border px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap transition-colors ${
+                            active
+                              ? `border-accent ${rm.badgeClass}`
+                              : 'border-border-subtle bg-surface text-fg-secondary hover:bg-hover'
+                          }`}
+                        >
+                          <Icon className="h-2.5 w-2.5 shrink-0" />
+                          <span>{rm.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <input
+                    value={credNotes}
+                    onChange={(e) => setCredNotes(e.target.value)}
+                    placeholder="Nota opcional do usuário (ex.: acesso NOC somente leitura)"
+                    className="surface-input py-1 text-[11px]"
+                  />
+                </div>
               )}
               {isPersistedSession && (
                 <label className="flex cursor-pointer items-center gap-2 text-[11px] text-fg-secondary">

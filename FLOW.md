@@ -10,11 +10,11 @@ flowchart LR
   App --> Workspace["WorkspaceGrid (1 · 2V · 2H · 2x2)"]
   App --> StatusBar["StatusBar (Status, Túneis, Servidores, X11, Métricas, Syntax, Tema, Densidade)"]
 
-  Sidebar --> SessionTree["SessionTree (Badges de protocolo, Menu de contexto, Conectar como...)"]
+  Sidebar --> SessionTree["SessionTree (Badges protocolo/equipamento/ambiente/role, Notas, Menu de contexto, Conectar como...)"]
   Sidebar --> Sftp["SftpBrowser (Breadcrumbs clicáveis, Ícones por tipo, Rename com colisão/sobrescrita, Barra de progresso)"]
 
   Workspace --> StartView["StartView (Quick Connect multi-protocolo, Faixa visual de protocolos, Recentes, Shells, Ferramentas)"]
-  Workspace --> Terminal["TerminalPane (Local, SSH, SCP, Mosh, Telnet, Rlogin, Rsh, Serial + RemoteMetricsStrip + Trocar usuário)"]
+  Workspace --> Terminal["TerminalPane (Local, SSH, SCP, Mosh, Telnet, Rlogin, Rsh, Serial + RemoteMetricsStrip + Badge Role + Notas + Syntax ISP/NOC)"]
   Workspace --> Editor["RemoteEditorTab (Monaco local / SFTP / FTP + Salvar como)"]
   Workspace --> Diff["DiffToolTab (Arquivos e pastas)"]
   Workspace --> Image["ImageViewerTab (Local / SFTP / FTP)"]
@@ -22,8 +22,8 @@ flowchart LR
   Workspace --> Vnc["VncTab (RFB / DES)"]
   Workspace --> Web["WebBrowserTab (HTTP / HTTPS)"]
 
-  Auth["PasswordPromptModal (Seletor rápido de credenciais · Editar usuário · Salvar no cofre · Definir padrão)"]
-  Vault["VaultStore (DPAPI automático Windows / safeStorage · Senha Mestra opcional AES-256-GCM)"]
+  Auth["PasswordPromptModal (Seletor rápido com Roles/Notas · Exclusão confirmada · Salvar no cofre com nível de acesso)"]
+  Vault["VaultStore (DPAPI automático Windows · Senha Mestra opcional · Roles Root/Admin/User/Read Only/Service · Notas · Exclusão confirmada)"]
   Auth --> Vault
   TitleBar --> Modals["Modais (Session, Tunnel, Vault, NetworkTools, Daemons/Cron, Plugins, Customizer, QuickSearch, Auth)"]
   SessionTree --> Auth
@@ -47,8 +47,9 @@ flowchart LR
 
 ## 3. Componentes e Tokens Ativos
 
-- **Tokens:** `src/renderer/styles/globals.css` (Dark/Light, densidade e tokens semânticos `--proto-*`).
-- **Metadados visuais de protocolo:** `src/renderer/utils/protocol-meta.ts`.
+- **Tokens:** `src/renderer/styles/globals.css` (Dark/Light, densidade, `@layer components`, tokens `--proto-*`, `--role-*`, `--env-*`).
+- **Metadados visuais de protocolo, roles, ambientes e equipamentos ISP/NOC:** `src/renderer/utils/protocol-meta.ts`, `src/renderer/utils/credential-meta.ts`.
+- **Syntax Highlighting ISP/NOC:** `src/renderer/utils/syntax-highlighter.ts` (Huawei/Datacom/MikroTik/OLT/GPON, `*down`/`up(s)`, interfaces, headers, MACs Huawei, alarme óptico `dBm`).
 - **Métricas visuais:** `src/renderer/components/Workspace/RemoteMetricsStrip.tsx` (barras CPU/RAM/Disco + sparkline SVG RX/TX).
 - **Temas xterm:** `src/renderer/utils/terminal-themes.ts`.
 - **Quick Connect multi-protocolo:** `src/renderer/utils/quick-connect.ts`.
@@ -60,3 +61,7 @@ flowchart LR
 - [x] Troca rápida de usuário (`PasswordPromptModal`, `SessionTree`, `TerminalPane`) e senha inline (`SessionModal`)
 - [x] `RemoteMetricsStrip` (barras + sparkline) e badges semânticos por protocolo validados
 - [x] Validação 100% somente-leitura na VM `10.101.57.238` (zero escrita)
+- [x] Exclusão confirmada inline de usuários (`VaultModal` / `PasswordPromptModal`) e desvinculação de `credentialId` nas sessões
+- [x] Badges visuais de nível de acesso (`Root`, `Admin`, `User`, `Read Only`, `Service`), tipos ISP/NOC (`VM`, `Servidor`, `OLT`, `Switch`, `Router`, `Firewall`, `Rádio/PTP`), ambientes (`PROD`/`HML`/`DEV`/`LAB`) e notas em VMs/usuários
+- [x] Syntax highlighting ISP/NOC (`*down`, `up(s)`, `Eth-Trunk`, `XGE`, `100GE`, `Vlanif`, `OLT`/`ONU`/`ONT`, `dBm`) + alternador 1-clique no `TerminalPane`
+- [x] Auditoria CDP zero-overlap em `1420x900` e `960x620` (Dark e Light, `0` erros de console)

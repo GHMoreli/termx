@@ -45,12 +45,46 @@ const SYSLOG_RULES: HighlightRule[] = [
 ];
 
 const NETWORK_RULES: HighlightRule[] = [
-  { pattern: /\b(DOWN|ERR-DISABLED|SHUTDOWN|DROPPED|DENY|BLOCKED|FAIL(?:ED)?)\b/gi, open: '\x1b[1;91m' },
-  { pattern: /\b(UP|CONNECTED|ESTABLISHED|PERMIT|ALLOW|FORWARDING)\b/gi, open: '\x1b[1;92m' },
-  { pattern: /\b(VLAN\s?\d+|BGP|OSPF|EIGRP|RIP|STP|LACP|NAT|ACL|VRF|MPLS)\b/gi, open: '\x1b[1;93m' },
-  { pattern: /\b((?:Gi|Fa|Te|Eth|ether|wlan|lo|br|tun|wg)[\w./-]+)\b/g, open: '\x1b[96m' },
-  { pattern: /\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b/g, open: '\x1b[95m' },
-  { pattern: /\b(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?\b/g, open: '\x1b[94m' }
+  {
+    pattern: /-(?:2[7-9]|[3-9]\d)(?:\.\d+)?\s*dBm\b/gi,
+    open: '\x1b[1;91m'
+  },
+  {
+    pattern: /-?\d+(?:\.\d+)?\s*dBm\b/gi,
+    open: '\x1b[95m'
+  },
+  {
+    pattern:
+      /(?<![A-Za-z0-9_-])(?:\*down|down(?:\([a-zA-Z]+\))?|offline|los|lofi|dying-gasp|err-disabled|shutdown|dropped|deny|block(?:ed)?|fail(?:ed)?|alarm|critical)(?![A-Za-z0-9_-])/gi,
+    open: '\x1b[1;91m'
+  },
+  {
+    pattern:
+      /(?<![A-Za-z0-9_-])(?:up(?:\([a-zA-Z]+\))?|online|connected|established|active|forwarding|permit|allow|working|normal|full|ok|enabled)(?![A-Za-z0-9_-])/gi,
+    open: '\x1b[1;92m'
+  },
+  {
+    pattern: /\b(Interface|PHY|Protocol|Description|Admin|Oper|Status|Speed|Duplex)\b/g,
+    open: '\x1b[96m'
+  },
+  {
+    pattern:
+      /(?<![A-Za-z0-9_-])(?:100GE|40GE|25GE|10GE|XGE|GE|MEth|Eth-Trunk|Vlanif|Loop(?:Back)?|NULL|Gi|Fa|Te|Ten|Eth|gpon|epon|pon|sfp\+?|ether|vlan|bridge|wlan|tun|wg)[\d./:-]+(?![A-Za-z0-9_-])/gi,
+    open: '\x1b[96m'
+  },
+  {
+    pattern:
+      /\b(standby|degraded|warn(?:ing)?|half|init|exstart|auto-neg|VLAN\s?\d+|QinQ|BGP|OSPF|IS-IS|EIGRP|RIP|STP|RSTP|MSTP|LACP|BFD|ETHOAM|E-Trunk|DLDP|LBDT|MPLS|VRF|NAT|ACL|GPON|EPON|OLT|ONU|ONT|PTP)\b/gi,
+    open: '\x1b[1;93m'
+  },
+  {
+    pattern: /\b(?:(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}|(?:[0-9A-Fa-f]{4}-){2}[0-9A-Fa-f]{4})\b/g,
+    open: '\x1b[95m'
+  },
+  {
+    pattern: /\b(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?\b/g,
+    open: '\x1b[94m'
+  }
 ];
 
 const UNIX_RULES: HighlightRule[] = [
@@ -78,7 +112,10 @@ function highlightPlainSegment(segment: string, rules: HighlightRule[]): string 
     while ((m = rule.pattern.exec(segment)) !== null) {
       const start = m.index;
       const end = start + m[0].length;
-      if (end === start) continue;
+      if (end === start) {
+        rule.pattern.lastIndex++;
+        continue;
+      }
       const overlaps = matches.some((existing) => start < existing.end && end > existing.start);
       if (!overlaps) {
         matches.push({ start, end, open: rule.open });

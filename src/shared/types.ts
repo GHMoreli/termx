@@ -44,6 +44,12 @@ export type TunnelType = 'local' | 'remote' | 'dynamic';
 
 export type XdmcpMode = 'query' | 'broadcast' | 'indirect';
 
+export type CredentialRole = 'root' | 'admin' | 'user' | 'readonly' | 'service';
+
+export type SessionEnvironment = 'prod' | 'staging' | 'dev' | 'lab';
+
+export type DeviceType = 'vm' | 'server' | 'olt' | 'switch' | 'router' | 'firewall' | 'radio' | 'other';
+
 export interface SessionFolder {
   id: string;
   name: string;
@@ -99,6 +105,9 @@ export interface SessionConfig {
   autoOpenSftp: boolean;
   enableMonitor: boolean;
   colorTag?: string;
+  deviceType?: DeviceType;
+  environment?: SessionEnvironment;
+  notes?: string;
   lastConnectedAt?: number;
   createdAt: number;
   updatedAt: number;
@@ -108,6 +117,8 @@ export interface CredentialMeta {
   id: string;
   label: string;
   username: string;
+  role?: CredentialRole;
+  notes?: string;
   updatedAt: number;
 }
 

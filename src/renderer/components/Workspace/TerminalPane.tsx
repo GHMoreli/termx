@@ -5,8 +5,10 @@ import {
   ChevronUp,
   Download,
   Eraser,
+  Palette,
   RotateCcw,
   Search,
+  StickyNote,
   UserCog,
   X,
   ZoomIn,
@@ -16,8 +18,14 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
-import type { RemoteMetrics } from '../../../shared/types';
+import type { RemoteMetrics, SyntaxProfile } from '../../../shared/types';
 import { useAppStore, type TerminalTab } from '../../store/useAppStore';
+import {
+  DEVICE_TYPE_META,
+  ENV_META,
+  inferCredentialRole,
+  ROLE_META
+} from '../../utils/credential-meta';
 import { highlightTerminalOutput } from '../../utils/syntax-highlighter';
 import { resolveTerminalTheme } from '../../utils/terminal-themes';
 import { RemoteMetricsStrip } from './RemoteMetricsStrip';
@@ -29,6 +37,13 @@ interface Props {
 
 const OSC7_RE = /\x1b\]7;file:\/\/[^/]*(\/[^\x07\x1b]*)(?:\x07|\x1b\\)/;
 const EMPTY_METRICS_HISTORY: RemoteMetrics[] = [];
+const SYNTAX_CYCLE: SyntaxProfile[] = ['network', 'syslog', 'unix', 'off'];
+const SYNTAX_SHORT_LABELS: Record<SyntaxProfile, string> = {
+  network: 'Rede/ISP',
+  syslog: 'Logs',
+  unix: 'Unix',
+  off: 'Off'
+};
 
 export function TerminalPane({ tab, isActive }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -38,10 +53,12 @@ export function TerminalPane({ tab, isActive }: Props) {
 
   const settings = useAppStore((s) => s.settings);
   const resolvedUiTheme = useAppStore((s) => s.resolvedUiTheme);
+  const credentials = useAppStore((s) => s.credentials);
   const sendTerminalInput = useAppStore((s) => s.sendTerminalInput);
   const notifyTerminalCwd = useAppStore((s) => s.notifyTerminalCwd);
   const reconnectTab = useAppStore((s) => s.reconnectTab);
   const openConnectAsPrompt = useAppStore((s) => s.openConnectAsPrompt);
+  const setTabSyntaxProfile = useAppStore((s) => s.setTabSyntaxProfile);
   const metrics = useAppStore((s) => s.metricsByConnection[tab.id]);
   const metricsHistory = useAppStore((s) => s.metricsHistoryByConnection[tab.id]) ?? EMPTY_METRICS_HISTORY;
   const updateSettings = useAppStore((s) => s.updateSettings);
@@ -52,6 +69,26 @@ export function TerminalPane({ tab, isActive }: Props) {
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [useRegex, setUseRegex] = useState(false);
   const [showMetrics, setShowMetrics] = useState(true);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const notesRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!notesOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (notesRef.current && !notesRef.current.contains(e.target as Node)) {
+        setNotesOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setNotesOpen(false);
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [notesOpen]);
 
   const profileRef = useRef(tab.syntaxProfile);
   profileRef.current = tab.syntaxProfile;
@@ -267,6 +304,24 @@ export function TerminalPane({ tab, isActive }: Props) {
       ? `${tab.session.serialPort} @ ${tab.session.serialBaudRate ?? 115200}`
       : tab.shellType?.toUpperCase() || tab.protocol.toUpperCase();
 
+  const activeCred = tab.session?.credentialId
+    ? credentials.find((c) => c.id === tab.session?.credentialId)
+    : undefined;
+  const activeRole =
+    tab.protocol !== 'local' && (activeCred || tab.session?.username)
+      ? activeCred?.role ?? inferCredentialRole(tab.session?.username)
+      : undefined;
+  const activeRoleMeta = activeRole ? ROLE_META[activeRole] : undefined;
+  const envMeta = tab.session?.environment ? ENV_META[tab.session.environment] : undefined;
+  const deviceMeta = tab.session?.deviceType ? DEVICE_TYPE_META[tab.session.deviceType] : undefined;
+  const hasNotes = Boolean(tab.session?.notes || activeCred?.notes);
+
+  const cycleSyntax = () => {
+    const idx = SYNTAX_CYCLE.indexOf(tab.syntaxProfile);
+    const next = SYNTAX_CYCLE[(idx + 1) % SYNTAX_CYCLE.length];
+    setTabSyntaxProfile(tab.id, next);
+  };
+
   const statusDot =
     tab.status === 'connected'
       ? 'bg-status-ok'
@@ -279,21 +334,92 @@ export function TerminalPane({ tab, isActive }: Props) {
   return (
     <div className="relative flex h-full w-full flex-col bg-canvas">
       {/* Compact Terminal Toolbar */}
-      <div className="flex h-[26px] shrink-0 items-center justify-between border-b border-border-subtle bg-elevated px-2 text-[11px] text-fg-secondary select-none">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="flex h-[28px] shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-elevated px-2 text-[11px] text-fg-secondary select-none">
+        <div className="flex min-w-0 items-center gap-1.5">
           <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusDot}`} />
           <span className="truncate font-mono text-[10px] text-fg-secondary">{endpointLabel}</span>
+          {activeRoleMeta && (
+            <span
+              data-testid="terminal-role-badge"
+              title={`Nível de acesso: ${activeRoleMeta.label}${activeCred ? ` (${activeCred.label})` : ''}`}
+              className={`hidden shrink-0 rounded px-1.5 py-0.2 text-[9px] font-semibold leading-tight sm:inline-flex ${activeRoleMeta.badgeClass}`}
+            >
+              {activeRoleMeta.shortLabel}
+            </span>
+          )}
+          {envMeta && (
+            <span className={`hidden shrink-0 rounded px-1.5 py-0.2 text-[9px] font-semibold leading-tight md:inline-flex ${envMeta.badgeClass}`}>
+              {envMeta.shortLabel}
+            </span>
+          )}
+          {deviceMeta && (
+            <span className={`hidden shrink-0 rounded px-1.5 py-0.2 text-[9px] font-medium leading-tight lg:inline-flex ${deviceMeta.badgeClass}`}>
+              {deviceMeta.shortLabel}
+            </span>
+          )}
           {(tab.status === 'closed' || tab.status === 'error') && (
             <button
               onClick={() => void reconnectTab(tab.id)}
-              className="rounded bg-accent-subtle px-1.5 py-0.2 text-[10px] font-medium text-accent-text hover:underline"
+              className="shrink-0 whitespace-nowrap rounded bg-accent-subtle px-1.5 py-0.2 text-[10px] font-medium text-accent-text hover:underline"
             >
               Reconectar
             </button>
           )}
         </div>
 
-        <div className="flex items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-0.5">
+          {hasNotes && (
+            <div ref={notesRef} className="relative">
+              <button
+                onClick={() => setNotesOpen((v) => !v)}
+                title="Notas da VM e do usuário"
+                aria-label="Ver notas"
+                className={`flex h-5 items-center gap-1 rounded px-1.5 text-[10px] font-medium whitespace-nowrap hover:bg-hover hover:text-fg-primary ${
+                  notesOpen ? 'bg-accent-subtle text-accent-text' : 'text-status-warn-text'
+                }`}
+              >
+                <StickyNote className="h-3 w-3 shrink-0" />
+                <span className="hidden md:inline">Notas</span>
+              </button>
+              {notesOpen && (
+                <div className="popover-surface absolute right-0 top-full z-30 mt-1 w-72 space-y-2 rounded-[6px] p-3 text-[11px] text-fg-primary">
+                  {tab.session?.notes && (
+                    <div className="space-y-0.5">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
+                        Notas da VM / Equipamento
+                      </div>
+                      <p className="whitespace-pre-wrap break-words text-fg-secondary">{tab.session.notes}</p>
+                    </div>
+                  )}
+                  {activeCred?.notes && (
+                    <div className="space-y-0.5 border-t border-border-subtle pt-2">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
+                        Notas do usuário ({activeCred.label})
+                      </div>
+                      <p className="whitespace-pre-wrap break-words text-fg-secondary">{activeCred.notes}</p>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          <button
+            data-testid="terminal-syntax-btn"
+            onClick={cycleSyntax}
+            title="Alternar destaque de sintaxe (Rede/ISP → Logs → Unix → Off)"
+            aria-label="Alternar destaque de sintaxe"
+            className={`mr-0.5 flex h-5 items-center gap-1 rounded border px-1.5 text-[10px] font-medium whitespace-nowrap transition-colors ${
+              tab.syntaxProfile === 'network'
+                ? 'border-proto-serial-fg/30 bg-proto-serial-bg text-proto-serial-fg'
+                : tab.syntaxProfile === 'off'
+                  ? 'border-transparent text-fg-muted hover:bg-hover hover:text-fg-primary'
+                  : 'border-border-subtle bg-canvas text-fg-secondary hover:bg-hover hover:text-fg-primary'
+            }`}
+          >
+            <Palette className="h-3 w-3 shrink-0" />
+            <span>{SYNTAX_SHORT_LABELS[tab.syntaxProfile]}</span>
+          </button>
           {metrics && (
             <button
               onClick={() => setShowMetrics((v) => !v)}
