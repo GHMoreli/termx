@@ -1,107 +1,89 @@
-import type { SyntaxProfile } from '../../shared/types';
+import type { ITheme } from '@xterm/xterm';
+import type { CustomSyntaxRule, SyntaxCategoryId, SyntaxProfile } from '../../shared/types';
+import {
+  BUILTIN_SYNTAX_RULES,
+  buildThemeSyntaxPalette,
+  SYNTAX_CATEGORY_META,
+  type ThemeSyntaxPalette
+} from './syntax-dictionary';
 
 const ANSI_ESCAPE_RE = /(\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_])/g;
+const RESET = '\x1b[0m';
 
-interface HighlightRule {
+interface CompiledRule {
   pattern: RegExp;
   open: string;
 }
 
-const RESET = '\x1b[0m';
-
-const SYSLOG_RULES: HighlightRule[] = [
-  {
-    pattern: /\b(FATAL|ERROR|ERR|FAIL(?:ED)?|CRITICAL|Exception|Traceback|PANIC)\b/g,
-    open: '\x1b[1;91m'
-  },
-  {
-    pattern: /\b(WARN(?:ING)?|DEPRECATED|TIMEOUT|RETRY)\b/g,
-    open: '\x1b[1;93m'
-  },
-  {
-    pattern: /\b(OK|SUCCESS|SUCCEEDED|CONNECTED|ACTIVE|RUNNING|PASSED|READY)\b/g,
-    open: '\x1b[1;92m'
-  },
-  {
-    pattern: /\bhttps?:\/\/[^\s"'<>]+/g,
-    open: '\x1b[4;94m'
-  },
-  {
-    pattern: /\b(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?(?::\d{1,5})?\b/g,
-    open: '\x1b[96m'
-  },
-  {
-    pattern: /\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?\b/g,
-    open: '\x1b[90m'
-  },
-  {
-    pattern: /\b(HTTP\/[\d.]+ [45]\d{2}|status[=: ]+[45]\d{2})\b/gi,
-    open: '\x1b[91m'
-  },
-  {
-    pattern: /\b(HTTP\/[\d.]+ [23]\d{2}|status[=: ]+[23]\d{2})\b/gi,
-    open: '\x1b[92m'
-  }
-];
-
-const NETWORK_RULES: HighlightRule[] = [
-  {
-    pattern: /-(?:2[7-9]|[3-9]\d)(?:\.\d+)?\s*dBm\b/gi,
-    open: '\x1b[1;91m'
-  },
-  {
-    pattern: /-?\d+(?:\.\d+)?\s*dBm\b/gi,
-    open: '\x1b[95m'
-  },
-  {
-    pattern:
-      /(?<![A-Za-z0-9_-])(?:\*down|down(?:\([a-zA-Z]+\))?|offline|los|lofi|dying-gasp|err-disabled|shutdown|dropped|deny|block(?:ed)?|fail(?:ed)?|alarm|critical)(?![A-Za-z0-9_-])/gi,
-    open: '\x1b[1;91m'
-  },
-  {
-    pattern:
-      /(?<![A-Za-z0-9_-])(?:up(?:\([a-zA-Z]+\))?|online|connected|established|active|forwarding|permit|allow|working|normal|full|ok|enabled)(?![A-Za-z0-9_-])/gi,
-    open: '\x1b[1;92m'
-  },
-  {
-    pattern: /\b(Interface|PHY|Protocol|Description|Admin|Oper|Status|Speed|Duplex)\b/g,
-    open: '\x1b[96m'
-  },
-  {
-    pattern:
-      /(?<![A-Za-z0-9_-])(?:100GE|40GE|25GE|10GE|XGE|GE|MEth|Eth-Trunk|Vlanif|Loop(?:Back)?|NULL|Gi|Fa|Te|Ten|Eth|gpon|epon|pon|sfp\+?|ether|vlan|bridge|wlan|tun|wg)[\d./:-]+(?![A-Za-z0-9_-])/gi,
-    open: '\x1b[96m'
-  },
-  {
-    pattern:
-      /\b(standby|degraded|warn(?:ing)?|half|init|exstart|auto-neg|VLAN\s?\d+|QinQ|BGP|OSPF|IS-IS|EIGRP|RIP|STP|RSTP|MSTP|LACP|BFD|ETHOAM|E-Trunk|DLDP|LBDT|MPLS|VRF|NAT|ACL|GPON|EPON|OLT|ONU|ONT|PTP)\b/gi,
-    open: '\x1b[1;93m'
-  },
-  {
-    pattern: /\b(?:(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}|(?:[0-9A-Fa-f]{4}-){2}[0-9A-Fa-f]{4})\b/g,
-    open: '\x1b[95m'
-  },
-  {
-    pattern: /\b(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?\b/g,
-    open: '\x1b[94m'
-  }
-];
-
-const UNIX_RULES: HighlightRule[] = [
-  { pattern: /\b(Permission denied|No such file|command not found|ERROR|FAIL)\b/g, open: '\x1b[1;91m' },
-  { pattern: /\b(drwxr-xr-x|drwx------|-rwxr-xr-x|-rw-r--r--|-rw-------)\b/g, open: '\x1b[90m' },
-  { pattern: /\s(--?[a-zA-Z0-9-]+)(?=\s|$)/g, open: '\x1b[96m' },
-  { pattern: /\b(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?\b/g, open: '\x1b[94m' }
-];
-
-function rulesForProfile(profile: SyntaxProfile): HighlightRule[] {
-  if (profile === 'off') return [];
-  if (profile === 'network') return NETWORK_RULES;
-  if (profile === 'unix') return UNIX_RULES;
-  return SYSLOG_RULES;
+export interface SyntaxHighlightOptions {
+  theme?: ITheme;
+  customRules?: CustomSyntaxRule[];
+  disabledCategories?: SyntaxCategoryId[];
 }
 
-function highlightPlainSegment(segment: string, rules: HighlightRule[]): string {
+function escapeRegExp(literal: string): string {
+  return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function openAnsiFor(
+  category: SyntaxCategoryId,
+  palette: ThemeSyntaxPalette | null,
+  underline?: boolean,
+  legacyAnsi?: string
+): string {
+  if (palette) {
+    return underline ? palette[category].underlineAnsi : palette[category].ansi;
+  }
+  return legacyAnsi ?? SYNTAX_CATEGORY_META[category].fallbackAnsi;
+}
+
+function compileCustomRules(
+  customRules: CustomSyntaxRule[] | undefined,
+  disabledSet: Set<SyntaxCategoryId>,
+  palette: ThemeSyntaxPalette | null
+): CompiledRule[] {
+  if (!customRules || customRules.length === 0) return [];
+  const compiled: CompiledRule[] = [];
+  for (const rule of customRules) {
+    if (!rule.enabled || !rule.term.trim() || disabledSet.has(rule.category)) continue;
+    try {
+      const source = rule.isRegex ? rule.term : `(?<![A-Za-z0-9_-])${escapeRegExp(rule.term.trim())}(?![A-Za-z0-9_-])`;
+      compiled.push({
+        pattern: new RegExp(source, 'gi'),
+        open: openAnsiFor(rule.category, palette)
+      });
+    } catch {
+      // Ignore malformed user regex so terminal output never crashes
+    }
+  }
+  return compiled;
+}
+
+function buildRules(
+  profile: SyntaxProfile,
+  options?: SyntaxHighlightOptions
+): CompiledRule[] {
+  if (profile === 'off') return [];
+  const disabledSet = new Set<SyntaxCategoryId>(options?.disabledCategories ?? []);
+  const palette = options?.theme ? buildThemeSyntaxPalette(options.theme) : null;
+
+  const rules: CompiledRule[] = [
+    // User dictionary terms take priority over built-ins
+    ...compileCustomRules(options?.customRules, disabledSet, palette)
+  ];
+
+  for (const entry of BUILTIN_SYNTAX_RULES) {
+    if (disabledSet.has(entry.category)) continue;
+    if (!entry.profiles.includes(profile)) continue;
+    rules.push({
+      pattern: entry.pattern,
+      open: openAnsiFor(entry.category, palette, entry.underline, entry.legacyAnsi)
+    });
+  }
+  return rules;
+}
+
+function highlightPlainSegment(segment: string, rules: CompiledRule[]): string {
   if (!segment || rules.length === 0) return segment;
 
   const matches: Array<{ start: number; end: number; open: string }> = [];
@@ -141,9 +123,14 @@ function highlightPlainSegment(segment: string, rules: HighlightRule[]): string 
   return out;
 }
 
-export function highlightTerminalOutput(chunk: string, profile: SyntaxProfile = 'syslog'): string {
+export function highlightTerminalOutput(
+  chunk: string,
+  profile: SyntaxProfile = 'syslog',
+  options?: SyntaxHighlightOptions
+): string {
   if (!chunk || profile === 'off') return chunk;
-  const rules = rulesForProfile(profile);
+  const rules = buildRules(profile, options);
+  if (rules.length === 0) return chunk;
   const parts = chunk.split(ANSI_ESCAPE_RE);
   if (parts.length === 1) {
     return highlightPlainSegment(chunk, rules);

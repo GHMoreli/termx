@@ -1,5 +1,6 @@
 import type { SyntaxProfile } from '../../shared/types';
 import { useAppStore, type TerminalTab } from '../store/useAppStore';
+import { SYNTAX_PROFILE_META, SYNTAX_PROFILE_ORDER } from '../utils/syntax-dictionary';
 import { findAppTheme, resolveUiThemePreset } from '../utils/theme-catalog';
 
 export function StatusBar() {
@@ -113,10 +114,11 @@ export function StatusBar() {
             title="Perfil de destaque de sintaxe"
             className="rounded border border-transparent bg-transparent px-1 text-[11px] text-fg-secondary outline-none hover:border-border-default hover:text-fg-primary"
           >
-            <option value="syslog" className="bg-surface text-fg-primary">Syntax: Logs</option>
-            <option value="network" className="bg-surface text-fg-primary">Syntax: Rede/ISP</option>
-            <option value="unix" className="bg-surface text-fg-primary">Syntax: Unix</option>
-            <option value="off" className="bg-surface text-fg-primary">Syntax: Off</option>
+            {SYNTAX_PROFILE_ORDER.map((id) => (
+              <option key={id} value={id} className="bg-surface text-fg-primary">
+                Syntax: {SYNTAX_PROFILE_META[id].shortLabel}
+              </option>
+            ))}
           </select>
         )}
 

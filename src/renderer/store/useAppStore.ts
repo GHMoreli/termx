@@ -476,7 +476,9 @@ export const useAppStore = create<AppState>((set, get) => {
       fontFamily: '"Cascadia Code", "JetBrains Mono", Consolas, monospace',
       scrollback: 10000,
       defaultSyntaxHighlight: true,
-      defaultSyntaxProfile: 'syslog',
+      defaultSyntaxProfile: 'universal',
+      customSyntaxRules: [],
+      disabledSyntaxCategories: [],
       autoLockMinutes: 30,
       uiTheme: 'dark',
       uiThemeId: 'termx-dark',
@@ -1160,7 +1162,7 @@ export const useAppStore = create<AppState>((set, get) => {
             ? {
                 ...t,
                 syntaxHighlight: !t.syntaxHighlight,
-                syntaxProfile: t.syntaxHighlight ? 'off' : 'syslog'
+                syntaxProfile: t.syntaxHighlight ? 'off' : s.settings.defaultSyntaxProfile || 'universal'
               }
             : t
         )

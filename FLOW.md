@@ -49,7 +49,7 @@ flowchart LR
 
 - **Tokens:** `src/renderer/styles/globals.css` (Dark/Light, densidade, `@layer components`, tokens `--proto-*`, `--role-*`, `--env-*`).
 - **Metadados visuais de protocolo, roles, ambientes e equipamentos ISP/NOC:** `src/renderer/utils/protocol-meta.ts`, `src/renderer/utils/credential-meta.ts`.
-- **Syntax Highlighting ISP/NOC:** `src/renderer/utils/syntax-highlighter.ts` (Huawei/Datacom/MikroTik/OLT/GPON, `*down`/`up(s)`, interfaces, headers, MACs Huawei, alarme óptico `dBm`).
+- **Syntax Highlighting ISP/NOC (Universal & Coerente com o Tema):** `src/renderer/utils/syntax-dictionary.ts` e `src/renderer/utils/syntax-highlighter.ts` (7 categorias TrueColor adaptadas automaticamente ao tema ativo via contraste WCAG, perfis `Universal`/`Rede/OLT`/`MikroTik`/`Logs`/`Unix`/`Off`, palavras personalizadas do usuário no `CustomizerModal`).
 - **Métricas visuais:** `src/renderer/components/Workspace/RemoteMetricsStrip.tsx` (barras CPU/RAM/Disco + sparkline SVG RX/TX).
 - **Catálogo de 65 temas (ParksNM + TermX):** `src/renderer/utils/theme-catalog.ts` e `src/renderer/utils/terminal-themes.ts` (modo Unificado/Separado em `CustomizerModal`, `TitleBar`, `StatusBar` e `QuickSearchModal`).
 - **Temas xterm:** `src/renderer/utils/terminal-themes.ts`.
@@ -68,3 +68,4 @@ flowchart LR
 - [x] Auditoria CDP zero-overlap em `1420x900` e `960x620` (Dark e Light, `0` erros de console)
 - [x] Modo Foco (`F11`) com botão inline na TabBar sem sobrepor abas/toolbar (`FOCUS_MODE_CHECK` `overlaps: []`)
 - [x] Catálogo de 65 temas (57 ParksNM + 8 TermX) com modo Unificado (`Parks_Atelier` `#e8833a`) e Separado (`Nord` UI + `Dracula` Terminal) validados via Vitest e CDP
+- [x] Dicionário Universal de Cores (MikroTik, Huawei, Datacom, Cisco, Juniper, OLTs Parks/ZTE/FiberHome, Unix, Logs) em TrueColor coerente com o tema ativo + 7 categorias + regras customizadas validadas via Vitest e CDP

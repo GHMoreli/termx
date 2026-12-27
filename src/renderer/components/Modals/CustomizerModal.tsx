@@ -5,15 +5,32 @@ import {
   Link2,
   MonitorUp,
   Palette,
+  Plus,
   RefreshCw,
   RotateCcw,
   Search,
   Sliders,
+  Trash2,
   Unlink2,
   X
 } from 'lucide-react';
-import type { CursorStyle, LocalShellType, SyntaxProfile, UiDensity } from '../../../shared/types';
+import { v4 as uuidv4 } from 'uuid';
+import type {
+  CursorStyle,
+  CustomSyntaxRule,
+  LocalShellType,
+  SyntaxCategoryId,
+  SyntaxProfile,
+  UiDensity
+} from '../../../shared/types';
 import { useAppStore } from '../../store/useAppStore';
+import {
+  buildThemeSyntaxPalette,
+  SYNTAX_CATEGORY_META,
+  SYNTAX_CATEGORY_ORDER,
+  SYNTAX_PROFILE_META,
+  SYNTAX_PROFILE_ORDER
+} from '../../utils/syntax-dictionary';
 import {
   ACCENT_PRESETS,
   APP_THEMES,
@@ -60,6 +77,9 @@ export function CustomizerModal() {
   const [categoryFilter, setCategoryFilter] = useState<ThemeCategory | 'all'>('all');
   const [modeFilter, setModeFilter] = useState<'all' | 'dark' | 'light'>('all');
   const [separateTarget, setSeparateTarget] = useState<'ui' | 'terminal'>('ui');
+  const [newRuleTerm, setNewRuleTerm] = useState('');
+  const [newRuleCategory, setNewRuleCategory] = useState<SyntaxCategoryId>('interface');
+  const [newRuleRegex, setNewRuleRegex] = useState(false);
 
   useEffect(() => {
     if (!customizerModalOpen) return;
@@ -652,10 +672,11 @@ export function CustomizerModal() {
                     }}
                     className="surface-input"
                   >
-                    <option value="syslog">Logs (Syslog)</option>
-                    <option value="network">Rede / ISP (OLT/Huawei/MK)</option>
-                    <option value="unix">Unix (CLI/Paths)</option>
-                    <option value="off">Desativado</option>
+                    {SYNTAX_PROFILE_ORDER.map((id) => (
+                      <option key={id} value={id}>
+                        {SYNTAX_PROFILE_META[id].label}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -713,6 +734,206 @@ export function CustomizerModal() {
                   <span>Colar com botão direito</span>
                 </label>
               </div>
+
+              {/* Theme-Coherent Color Dictionary */}
+              {(() => {
+                const palette = buildThemeSyntaxPalette(activeTermPreset.terminal);
+                const disabledList = settings.disabledSyntaxCategories ?? [];
+                const customRules = settings.customSyntaxRules ?? [];
+                const toggleCategory = (catId: SyntaxCategoryId) => {
+                  const next = disabledList.includes(catId)
+                    ? disabledList.filter((id) => id !== catId)
+                    : [...disabledList, catId];
+                  void updateSettings({ disabledSyntaxCategories: next });
+                };
+                const addCustomRule = (ev: React.FormEvent) => {
+                  ev.preventDefault();
+                  const term = newRuleTerm.trim();
+                  if (!term) return;
+                  if (newRuleRegex) {
+                    try {
+                      new RegExp(term, 'gi');
+                    } catch {
+                      addToast('error', 'Expressão regular inválida');
+                      return;
+                    }
+                  }
+                  const rule: CustomSyntaxRule = {
+                    id: uuidv4(),
+                    term,
+                    category: newRuleCategory,
+                    isRegex: newRuleRegex,
+                    enabled: true
+                  };
+                  void updateSettings({ customSyntaxRules: [...customRules, rule] });
+                  setNewRuleTerm('');
+                  setNewRuleRegex(false);
+                };
+                const removeRule = (id: string) => {
+                  void updateSettings({ customSyntaxRules: customRules.filter((r) => r.id !== id) });
+                };
+
+                return (
+                  <div className="space-y-3 border-t border-border-subtle pt-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[12px] font-semibold text-fg-primary">
+                          Dicionário de Cores (coerente com {activeTermPreset.label})
+                        </div>
+                        <div className="text-[11px] text-fg-muted">
+                          Cores adaptadas em TrueColor automaticamente ao tema ativo do terminal.
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Live Preview (MikroTik + Huawei/OLT + Linux) */}
+                    <div
+                      className="space-y-0.5 rounded-[6px] border border-border-default p-2.5 font-mono text-[11px] leading-relaxed"
+                      style={{
+                        backgroundColor: activeTermPreset.terminal.background,
+                        color: activeTermPreset.terminal.foreground
+                      }}
+                    >
+                      <div>
+                        <span style={{ color: palette.interface.hex }}>/ip/route/print</span>{' '}
+                        <span style={{ color: palette.warning.hex }}>BGP</span>{' '}
+                        <span style={{ color: palette.address.hex }}>AS262589</span>{' '}
+                        <span style={{ color: palette.address.hex }}>10.255.0.1/30</span>{' '}
+                        <span style={{ color: palette.interface.hex }}>sfp-sfpplus1</span>{' '}
+                        <span style={{ color: palette.success.hex, fontWeight: 600 }}>established</span>
+                      </div>
+                      <div>
+                        <span style={{ color: palette.interface.hex }}>XGE0/0/1</span>{' '}
+                        <span style={{ color: palette.success.hex, fontWeight: 600 }}>up(s)</span>{' '}
+                        <span style={{ color: palette.hardware.hex }}>prks00d06241</span>{' '}
+                        <span style={{ color: palette.success.hex, fontWeight: 600 }}>-18.4 dBm</span>{' '}
+                        <span style={{ color: palette.warning.hex, fontWeight: 600 }}>-25.2 dBm</span>{' '}
+                        <span style={{ color: palette.critical.hex, fontWeight: 600 }}>-29.8 dBm</span>{' '}
+                        <span style={{ color: palette.critical.hex, fontWeight: 600 }}>dying-gasp</span>
+                      </div>
+                      <div>
+                        <span style={{ color: palette.muted.hex }}>2026-12-27 10:35:01</span>{' '}
+                        <span style={{ color: palette.critical.hex, fontWeight: 600 }}>ERROR</span>{' '}
+                        <span style={{ color: palette.hardware.hex }}>a4be-2b11-3c4d</span>{' '}
+                        <span style={{ color: palette.interface.hex }}>Vlanif1210</span>{' '}
+                        <span style={{ color: palette.critical.hex, fontWeight: 600 }}>*down</span>{' '}
+                        <span style={{ color: palette.warning.hex }}>QinQ</span>
+                      </div>
+                    </div>
+
+                    {/* 7 Category Toggle Cards */}
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                      {SYNTAX_CATEGORY_ORDER.map((catId) => {
+                        const meta = SYNTAX_CATEGORY_META[catId];
+                        const enabled = !disabledList.includes(catId);
+                        const color = palette[catId].hex;
+                        return (
+                          <label
+                            key={catId}
+                            data-syntax-category={catId}
+                            className={`flex cursor-pointer items-start gap-2 rounded-[5px] border px-2.5 py-2 transition-colors ${
+                              enabled
+                                ? 'border-border-default bg-canvas hover:bg-hover'
+                                : 'border-border-subtle bg-canvas/50 opacity-55'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={enabled}
+                              onChange={() => toggleCategory(catId)}
+                              className="mt-0.5 accent-accent"
+                            />
+                            <span
+                              className="mt-0.5 h-3 w-3 shrink-0 rounded-[3px] border border-border-default"
+                              style={{ backgroundColor: color }}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-[11px] font-medium text-fg-primary">
+                                {meta.label}
+                              </div>
+                              <div className="truncate font-mono text-[10px] text-fg-muted">
+                                {meta.examples}
+                              </div>
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+
+                    {/* Custom User Dictionary Rules */}
+                    <div className="space-y-2 rounded-[6px] border border-border-subtle bg-canvas p-2.5">
+                      <div className="text-[11px] font-medium text-fg-secondary">
+                        Palavras personalizadas (prioridade máxima)
+                      </div>
+                      <form
+                        data-testid="custom-syntax-form"
+                        onSubmit={addCustomRule}
+                        className="flex flex-wrap items-center gap-1.5"
+                      >
+                        <input
+                          value={newRuleTerm}
+                          onChange={(e) => setNewRuleTerm(e.target.value)}
+                          placeholder="Ex.: S6730, DM4360, OLT-PARAISO"
+                          className="surface-input min-w-[160px] flex-1 font-mono"
+                        />
+                        <select
+                          value={newRuleCategory}
+                          onChange={(e) => setNewRuleCategory(e.target.value as SyntaxCategoryId)}
+                          className="surface-input w-36"
+                        >
+                          {SYNTAX_CATEGORY_ORDER.map((id) => (
+                            <option key={id} value={id}>
+                              {SYNTAX_CATEGORY_META[id].shortLabel}
+                            </option>
+                          ))}
+                        </select>
+                        <label className="flex cursor-pointer items-center gap-1 px-1 text-[11px] text-fg-secondary">
+                          <input
+                            type="checkbox"
+                            checked={newRuleRegex}
+                            onChange={(e) => setNewRuleRegex(e.target.checked)}
+                            className="accent-accent"
+                          />
+                          <span>Regex</span>
+                        </label>
+                        <button type="submit" className="btn-primary h-7 px-2.5 text-[11px]">
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>Adicionar</span>
+                        </button>
+                      </form>
+
+                      {customRules.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {customRules.map((rule) => (
+                            <span
+                              key={rule.id}
+                              data-custom-rule={rule.term}
+                              className="inline-flex items-center gap-1.5 rounded-[4px] border border-border-default bg-surface px-2 py-0.5 font-mono text-[10px] text-fg-primary"
+                            >
+                              <span
+                                className="h-2 w-2 rounded-full"
+                                style={{ backgroundColor: palette[rule.category].hex }}
+                              />
+                              <span>{rule.term}</span>
+                              <span className="font-sans text-[9px] text-fg-muted">
+                                ({SYNTAX_CATEGORY_META[rule.category].shortLabel}{rule.isRegex ? ' · regex' : ''})
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => removeRule(rule.id)}
+                                aria-label={`Remover ${rule.term}`}
+                                className="text-fg-muted hover:text-danger-text"
+                              >
+                                <Trash2 className="h-2.5 w-2.5" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
 

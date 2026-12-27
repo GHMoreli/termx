@@ -236,7 +236,7 @@ export function parseMobaIni(iniText: string): ParsedExternalBundle {
           localShell,
           cwd: f2 && !/^\d+$/.test(f2) ? f2 : undefined,
           syntaxHighlight: true,
-          syntaxProfile: 'unix',
+          syntaxProfile: 'universal',
           autoOpenSftp: false,
           enableMonitor: false
         });
@@ -256,7 +256,7 @@ export function parseMobaIni(iniText: string): ParsedExternalBundle {
           serialStopBits: 1,
           serialParity: 'none',
           syntaxHighlight: true,
-          syntaxProfile: 'network',
+          syntaxProfile: 'universal',
           autoOpenSftp: false,
           enableMonitor: false
         });
@@ -318,7 +318,10 @@ export function parseMobaIni(iniText: string): ParsedExternalBundle {
         remoteCommand,
         keepAliveSec: 30,
         syntaxHighlight: protocol === 'ssh' || protocol === 'telnet' || protocol === 'rlogin' || protocol === 'rsh' || protocol === 'mosh',
-        syntaxProfile: 'syslog',
+        syntaxProfile:
+          protocol === 'ssh' || protocol === 'telnet' || protocol === 'rlogin' || protocol === 'rsh' || protocol === 'mosh'
+            ? 'universal'
+            : 'off',
         autoOpenSftp: protocol === 'ssh',
         enableMonitor: protocol === 'ssh'
       });
@@ -380,7 +383,7 @@ export function parseOpenSshConfig(configText: string): ParsedExternalBundle {
       privateKeyPath: current.key,
       keepAliveSec: 30,
       syntaxHighlight: true,
-      syntaxProfile: 'syslog',
+      syntaxProfile: 'universal',
       autoOpenSftp: true,
       enableMonitor: true
     });
@@ -447,7 +450,7 @@ export function parsePuttySessionRegOutput(sessionName: string, regOutput: strin
       serialStopBits: 1,
       serialParity: 'none',
       syntaxHighlight: true,
-      syntaxProfile: 'network',
+      syntaxProfile: 'universal',
       autoOpenSftp: false,
       enableMonitor: false
     };
@@ -466,7 +469,7 @@ export function parsePuttySessionRegOutput(sessionName: string, regOutput: strin
     privateKeyPath: protocol === 'ssh' && ppk ? ppk : undefined,
     keepAliveSec: 30,
     syntaxHighlight: true,
-    syntaxProfile: 'syslog',
+    syntaxProfile: 'universal',
     autoOpenSftp: protocol === 'ssh',
     enableMonitor: protocol === 'ssh'
   };

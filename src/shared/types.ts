@@ -19,7 +19,24 @@ export type SshAuthType = 'password' | 'key' | 'agent';
 
 export type SshBackend = 'builtin' | 'openssh';
 
-export type SyntaxProfile = 'off' | 'syslog' | 'network' | 'unix';
+export type SyntaxProfile = 'universal' | 'network' | 'mikrotik' | 'syslog' | 'unix' | 'off';
+
+export type SyntaxCategoryId =
+  | 'critical'
+  | 'success'
+  | 'warning'
+  | 'interface'
+  | 'address'
+  | 'hardware'
+  | 'muted';
+
+export interface CustomSyntaxRule {
+  id: string;
+  term: string;
+  category: SyntaxCategoryId;
+  isRegex?: boolean;
+  enabled: boolean;
+}
 
 export type LayoutMode = 'single' | 'split-v' | 'split-h' | 'grid-4';
 
@@ -234,6 +251,8 @@ export interface AppSettings {
   scrollback: number;
   defaultSyntaxHighlight: boolean;
   defaultSyntaxProfile: SyntaxProfile;
+  customSyntaxRules?: CustomSyntaxRule[];
+  disabledSyntaxCategories?: SyntaxCategoryId[];
   autoLockMinutes: number;
   autoMigrationDone?: boolean;
   uiTheme: UiThemeMode;

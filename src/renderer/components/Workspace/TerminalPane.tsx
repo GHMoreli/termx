@@ -18,7 +18,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
-import type { RemoteMetrics, SyntaxProfile } from '../../../shared/types';
+import type { RemoteMetrics } from '../../../shared/types';
 import { useAppStore, type TerminalTab } from '../../store/useAppStore';
 import {
   DEVICE_TYPE_META,
@@ -26,6 +26,7 @@ import {
   inferCredentialRole,
   ROLE_META
 } from '../../utils/credential-meta';
+import { SYNTAX_PROFILE_META, SYNTAX_PROFILE_ORDER } from '../../utils/syntax-dictionary';
 import { highlightTerminalOutput } from '../../utils/syntax-highlighter';
 import { resolveTerminalTheme } from '../../utils/terminal-themes';
 import { RemoteMetricsStrip } from './RemoteMetricsStrip';
@@ -37,13 +38,6 @@ interface Props {
 
 const OSC7_RE = /\x1b\]7;file:\/\/[^/]*(\/[^\x07\x1b]*)(?:\x07|\x1b\\)/;
 const EMPTY_METRICS_HISTORY: RemoteMetrics[] = [];
-const SYNTAX_CYCLE: SyntaxProfile[] = ['network', 'syslog', 'unix', 'off'];
-const SYNTAX_SHORT_LABELS: Record<SyntaxProfile, string> = {
-  network: 'Rede/ISP',
-  syslog: 'Logs',
-  unix: 'Unix',
-  off: 'Off'
-};
 
 export function TerminalPane({ tab, isActive }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -92,6 +86,13 @@ export function TerminalPane({ tab, isActive }: Props) {
 
   const profileRef = useRef(tab.syntaxProfile);
   profileRef.current = tab.syntaxProfile;
+  const activeTermTheme = resolveTerminalTheme(settings.terminalTheme, resolvedUiTheme, settings.uiThemeId);
+  const termThemeRef = useRef(activeTermTheme);
+  termThemeRef.current = activeTermTheme;
+  const customRulesRef = useRef(settings.customSyntaxRules);
+  customRulesRef.current = settings.customSyntaxRules;
+  const disabledCategoriesRef = useRef(settings.disabledSyntaxCategories);
+  disabledCategoriesRef.current = settings.disabledSyntaxCategories;
   const copyOnSelectRef = useRef(settings.copyOnSelect);
   copyOnSelectRef.current = settings.copyOnSelect;
   const usesPty = Boolean(tab.usesPty || tab.protocol === 'local' || tab.protocol === 'mosh');
@@ -192,7 +193,13 @@ export function TerminalPane({ tab, isActive }: Props) {
           notifyTerminalCwd(tab.id, decodeURIComponent(oscMatch[1]));
         }
       }
-      term.write(highlightTerminalOutput(payload.data, profileRef.current));
+      term.write(
+        highlightTerminalOutput(payload.data, profileRef.current, {
+          theme: termThemeRef.current,
+          customRules: customRulesRef.current,
+          disabledCategories: disabledCategoriesRef.current
+        })
+      );
     };
 
     const onClosed = (label: string) => (payload: { id: string; exitCode?: number }) => {
@@ -318,8 +325,8 @@ export function TerminalPane({ tab, isActive }: Props) {
   const hasNotes = Boolean(tab.session?.notes || activeCred?.notes);
 
   const cycleSyntax = () => {
-    const idx = SYNTAX_CYCLE.indexOf(tab.syntaxProfile);
-    const next = SYNTAX_CYCLE[(idx + 1) % SYNTAX_CYCLE.length];
+    const idx = SYNTAX_PROFILE_ORDER.indexOf(tab.syntaxProfile);
+    const next = SYNTAX_PROFILE_ORDER[(idx + 1) % SYNTAX_PROFILE_ORDER.length];
     setTabSyntaxProfile(tab.id, next);
   };
 
@@ -408,18 +415,18 @@ export function TerminalPane({ tab, isActive }: Props) {
           <button
             data-testid="terminal-syntax-btn"
             onClick={cycleSyntax}
-            title="Alternar destaque de sintaxe (Rede/ISP → Logs → Unix → Off)"
+            title={`Dicionário de cores: ${SYNTAX_PROFILE_META[tab.syntaxProfile].label} (clique para alternar)`}
             aria-label="Alternar destaque de sintaxe"
             className={`mr-0.5 flex h-5 items-center gap-1 rounded border px-1.5 text-[10px] font-medium whitespace-nowrap transition-colors ${
-              tab.syntaxProfile === 'network'
-                ? 'border-proto-serial-fg/30 bg-proto-serial-bg text-proto-serial-fg'
+              tab.syntaxProfile === 'universal' || tab.syntaxProfile === 'network' || tab.syntaxProfile === 'mikrotik'
+                ? 'border-accent/40 bg-accent-subtle text-accent-text'
                 : tab.syntaxProfile === 'off'
                   ? 'border-transparent text-fg-muted hover:bg-hover hover:text-fg-primary'
                   : 'border-border-subtle bg-canvas text-fg-secondary hover:bg-hover hover:text-fg-primary'
             }`}
           >
             <Palette className="h-3 w-3 shrink-0" />
-            <span>{SYNTAX_SHORT_LABELS[tab.syntaxProfile]}</span>
+            <span>{SYNTAX_PROFILE_META[tab.syntaxProfile].shortLabel}</span>
           </button>
           {metrics && (
             <button

@@ -23,6 +23,7 @@ import {
   ROLE_ORDER
 } from '../../utils/credential-meta';
 import { PROTOCOL_META, PROTOCOL_ORDER } from '../../utils/protocol-meta';
+import { SYNTAX_PROFILE_META, SYNTAX_PROFILE_ORDER } from '../../utils/syntax-dictionary';
 
 const DEFAULT_PORTS: Partial<Record<SessionProtocol, number>> = {
   ssh: 22,
@@ -80,6 +81,7 @@ function SessionModalForm() {
     credentials,
     detectedShells,
     vaultStatus,
+    settings,
     refreshVault,
     refreshCollections,
     addToast
@@ -130,7 +132,7 @@ function SessionModalForm() {
 
   const [webUrl, setWebUrl] = useState(e?.webUrl ?? 'https://');
   const [syntaxProfile, setSyntaxProfile] = useState<SyntaxProfile>(
-    e?.syntaxProfile ?? (e?.syntaxHighlight === false ? 'off' : 'syslog')
+    e?.syntaxProfile ?? (e?.syntaxHighlight === false ? 'off' : settings.defaultSyntaxProfile || 'universal')
   );
   const [autoOpenSftp, setAutoOpenSftp] = useState(e?.autoOpenSftp ?? true);
   const [enableMonitor, setEnableMonitor] = useState(e?.enableMonitor ?? true);
@@ -681,12 +683,13 @@ function SessionModalForm() {
                 <select
                   value={syntaxProfile}
                   onChange={(ev) => setSyntaxProfile(ev.target.value as SyntaxProfile)}
-                  className="surface-input w-32 py-1 text-[11px]"
+                  className="surface-input w-48 py-1 text-[11px]"
                 >
-                  <option value="syslog">Logs / Syslog</option>
-                  <option value="network">Rede / ISP (OLT/Huawei/MK)</option>
-                  <option value="unix">Unix / Shell</option>
-                  <option value="off">Desativado</option>
+                  {SYNTAX_PROFILE_ORDER.map((id) => (
+                    <option key={id} value={id}>
+                      {SYNTAX_PROFILE_META[id].shortLabel} — {id === 'off' ? 'Apenas ANSI nativo' : id === 'universal' ? 'Tudo (NOC/MK/Unix)' : id === 'network' ? 'OLT/Switch/Router' : id === 'mikrotik' ? 'RouterOS' : id === 'syslog' ? 'Logs/HTTP' : 'Shell'}
+                    </option>
+                  ))}
                 </select>
               </div>
               {isSshFamily && (
