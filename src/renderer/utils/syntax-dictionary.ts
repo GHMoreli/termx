@@ -171,7 +171,7 @@ export const BUILTIN_SYNTAX_RULES: DictionaryRuleEntry[] = [
     category: 'critical',
     profiles: ['universal', 'network', 'mikrotik'],
     pattern:
-      /(?<![A-Za-z0-9_-])(?:\*down|down(?:\([a-zA-Z]+\))?|offline|disabled|err-disabled|shutdown|notconnect|inactive|dead|unreachable|blocked|block|discarding|dropped|drop|reject(?:ed)?|deny|denied|refused|los|lofi|loami|losi|dying-gasp|rx-los|tx-fault|sfp-absent|rogue|unregistered|deactivated|link-down|flapping|loop-detect|mismatch|invalid|not running|no such item|bad command|syntax error|alarm|critical)(?![A-Za-z0-9_-])/gi
+      /(?<![A-Za-z0-9_-])(?:[*#-]down|down(?:\([a-zA-Z]+\))?|offline|disabled|err-disabled|shutdown|notconnect|inactive|dead|unreachable|blocked|block|discarding|dropped|drop|reject(?:ed)?|deny|denied|refused|los|lofi|loami|losi|dying-gasp|rx-los|tx-fault|sfp-absent|rogue|unregistered|deactivated|link-down|link flap|flapping|loop-detect|mismatch|invalid|not running|no such item|bad command|syntax error|alarm|critical)(?![A-Za-z0-9_-])/gi
   },
   {
     category: 'critical',
@@ -195,7 +195,17 @@ export const BUILTIN_SYNTAX_RULES: DictionaryRuleEntry[] = [
     category: 'interface',
     profiles: ['universal', 'network', 'mikrotik'],
     pattern:
-      /(?<![A-Za-z0-9_-])(?:100GE|40GE|25GE|10GE|XGE|GE|MEth|Eth-Trunk|Vlanif|Loop(?:Back)?|NULL|XGigabitEthernet|GigabitEthernet|Ten-GigabitEthernet|FortyGigE|HundredGigE|Gi|Fa|Te|Ten|Po|Port-channel|xe-|et-|ge-|ae|irb|sfp-sfpplus|sfpplus|sfp28|qsfpplus|qsfp28|sfp|combo|ether|bridge|bonding|pppoe-(?:out|in)|gre-tunnel|eoip|l2tp|ovpn|wlan|wifi|lte|gpon(?:-olt|-onu)?|epon(?:-olt|-onu)?|xgspon|pon|ens|enp|eno|enx|eth|bond|virbr|docker|veth|br|tun|tap|wg|vlan)[\d./:-]+(?![A-Za-z0-9_-])/gi
+      /(?<![A-Za-z0-9_-])(?:100GE|40GE|25GE|10GE|XGE|GE|MEth|Eth-Trunk|Vlanif|Loop(?:Back)?|NULL|Tun|XGigabitEthernet|GigabitEthernet|Ten-GigabitEthernet|FortyGigE|HundredGigE|Gi|Fa|Te|Ten|Po|Port-channel|xe-|et-|ge-|ae|irb|sfp-sfpplus|sfpplus|sfp28|qsfpplus|qsfp28|sfp|combo|ether|bridge|bonding|pppoe-(?:out|in)|gre-tunnel|eoip|l2tp|ovpn|wlan|wifi|lte|gpon(?:-olt|-onu)?|epon(?:-olt|-onu)?|xgspon|pon|ens|enp|eno|enx|eth|bond|virbr|docker|veth|br|tun|tap|wg|vlan)[\d./:-]+(?![A-Za-z0-9_-])/gi
+  },
+  {
+    category: 'interface',
+    profiles: ['universal', 'network', 'mikrotik'],
+    pattern: /\b(?:Info:|LOOPBACK|TUNNEL)\b/g
+  },
+  {
+    category: 'address',
+    profiles: ['universal', 'network', 'mikrotik'],
+    pattern: /<[A-Za-z0-9_.-]{3,48}>/g
   },
   {
     category: 'interface',
@@ -214,7 +224,7 @@ export const BUILTIN_SYNTAX_RULES: DictionaryRuleEntry[] = [
     category: 'warning',
     profiles: ['universal', 'network', 'mikrotik'],
     pattern:
-      /\b(standby|backup|degraded|warn(?:ing)?|caution|half(?:-duplex)?|init|exstart|exchange|loading|attempt|2way|opensent|openconfirm|idle|auto-neg|learning|pending|retry(?:ing)?|deprecated|timeout|timed out|expired|congested|VLAN\s?\d+|vlan-id=\d+|V\d{3,4}(?=-|\b)|QinQ|BGP|OSPF(?:v3)?|IS-IS|EIGRP|RIP|MPLS|LDP|RSVP|VPLS|VRF|L2VPN|L3VPN|EVPN|VXLAN|STP|RSTP|MSTP|LACP|MLAG|MC-LAG|BFD|VRRP|HSRP|GLBP|ETHOAM|E-Trunk|DLDP|LBDT|LLDP|CDP|SNMP|SYSLOG|NTP|DHCP|DNS|CGNAT|NAT|ACL|QoS|DSCP|PPPoE|RADIUS|TACACS|IPSec|WireGuard|GRE|EoIP|IPIP|L2TP|PPTP|SSTP|GPON|EPON|XGS-?PON|OLT|ONU|ONT|OMCI|PLOAM|DBA|TCONT|GEM|SFP\+?|QSFP28?|PTP|PTMP|MikroTik|RouterOS|Huawei|Datacom|Cisco|Juniper|Parks|Nokia|ZTE|FiberHome|Ubiquiti|VyOS|FRR|BIRD|masquerade|src-nat|dst-nat|fasttrack-connection)\b/gi
+      /\b(standby|backup|degraded|warn(?:ing)?|caution|half(?:-duplex)?|init|exstart|exchange|loading|attempt|2way|opensent|openconfirm|idle|auto-neg|learning|pending|retry(?:ing)?|deprecated|timeout|timed out|expired|congested|VLAN\s?\d+|vlan-id=\d+|V\d{3,4}(?=-|\b)|QinQ|BGP|OSPF(?:v3)?|IS-IS|EIGRP|RIP|MPLS|LDP|RSVP|VPLS|VRF|L2VPN|L3VPN|EVPN|VXLAN|STP|RSTP|MSTP|LACP|MLAG|MC-LAG|BFD|VRRP|HSRP|GLBP|ETHOAM|E-Trunk|DLDP|LBDT|LLDP|CDP|SNMP|SYSLOG|NTP|DHCP|DNS|CGNAT|NAT|ACL|QoS|DSCP|PPPoE|RADIUS|TACACS|IPSec|WireGuard|GRE|EoIP|IPIP|L2TP|PPTP|SSTP|GPON|EPON|XGS-?PON|OLT|ONU|ONT|OMCI|PLOAM|DBA|TCONT|GEM|SFP\+?\d*|QSFP28?|PTP|PTMP|L2L|NOBREAK|RADIOS|S\d{4}|CE\d{4}|NE\d{2,4}|DM\d{4}|CCR-?\d{4}|CRS\d{3,4}|RB\d{3,4}|MikroTik|RouterOS|Huawei|Datacom|Cisco|Juniper|Parks|Nokia|ZTE|FiberHome|Ubiquiti|VyOS|FRR|BIRD|masquerade|src-nat|dst-nat|fasttrack-connection)\b/gi
   },
 
   // 4. Success / Up / Operational
@@ -294,7 +304,12 @@ export const BUILTIN_SYNTAX_RULES: DictionaryRuleEntry[] = [
     pattern: /\bAS\d{2,10}\b/g
   },
 
-  // 9. Muted: Timestamps, Unix permissions & CLI flags
+  // 9. Muted: Timestamps, Pager, Unix permissions & CLI flags
+  {
+    category: 'muted',
+    profiles: ['universal', 'network', 'mikrotik', 'syslog'],
+    pattern: /----\s*More\s*----/gi
+  },
   {
     category: 'muted',
     profiles: ['universal', 'syslog', 'mikrotik'],

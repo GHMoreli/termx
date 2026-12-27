@@ -38,6 +38,7 @@ interface Props {
 
 const OSC7_RE = /\x1b\]7;file:\/\/[^/]*(\/[^\x07\x1b]*)(?:\x07|\x1b\\)/;
 const EMPTY_METRICS_HISTORY: RemoteMetrics[] = [];
+const MAX_RAW_BUFFER = 262_144;
 
 export function TerminalPane({ tab, isActive }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -95,6 +96,10 @@ export function TerminalPane({ tab, isActive }: Props) {
   disabledCategoriesRef.current = settings.disabledSyntaxCategories;
   const copyOnSelectRef = useRef(settings.copyOnSelect);
   copyOnSelectRef.current = settings.copyOnSelect;
+  const rawBufferRef = useRef('');
+  const tailFragRef = useRef('');
+  const tailTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const recolorMountedRef = useRef(false);
   const usesPty = Boolean(tab.usesPty || tab.protocol === 'local' || tab.protocol === 'mosh');
 
   useEffect(() => {
@@ -185,6 +190,21 @@ export function TerminalPane({ tab, isActive }: Props) {
       }
     });
 
+    const writeHighlighted = (text: string) => {
+      if (!text) return;
+      rawBufferRef.current += text;
+      if (rawBufferRef.current.length > MAX_RAW_BUFFER) {
+        rawBufferRef.current = rawBufferRef.current.slice(-MAX_RAW_BUFFER);
+      }
+      term.write(
+        highlightTerminalOutput(text, profileRef.current, {
+          theme: termThemeRef.current,
+          customRules: customRulesRef.current,
+          disabledCategories: disabledCategoriesRef.current
+        })
+      );
+    };
+
     const onData = (payload: { id: string; data: string }) => {
       if (payload.id !== tab.id) return;
       if (tab.protocol === 'ssh' || tab.protocol === 'scp') {
@@ -193,13 +213,39 @@ export function TerminalPane({ tab, isActive }: Props) {
           notifyTerminalCwd(tab.id, decodeURIComponent(oscMatch[1]));
         }
       }
-      term.write(
-        highlightTerminalOutput(payload.data, profileRef.current, {
-          theme: termThemeRef.current,
-          customRules: customRulesRef.current,
-          disabledCategories: disabledCategoriesRef.current
-        })
-      );
+      if (tailTimerRef.current) {
+        clearTimeout(tailTimerRef.current);
+        tailTimerRef.current = null;
+      }
+      const combined = tailFragRef.current + payload.data;
+      tailFragRef.current = '';
+
+      if (
+        !usesPty &&
+        combined.length > 2 &&
+        !combined.includes('\x1b') &&
+        /[A-Za-z0-9_.*#/-]$/.test(combined)
+      ) {
+        const splitIdx =
+          Math.max(
+            combined.lastIndexOf('\n'),
+            combined.lastIndexOf('\r'),
+            combined.lastIndexOf(' '),
+            combined.lastIndexOf('\t')
+          ) + 1;
+        if (splitIdx > 0 && combined.length - splitIdx <= 32) {
+          writeHighlighted(combined.slice(0, splitIdx));
+          tailFragRef.current = combined.slice(splitIdx);
+          tailTimerRef.current = setTimeout(() => {
+            const frag = tailFragRef.current;
+            tailFragRef.current = '';
+            tailTimerRef.current = null;
+            writeHighlighted(frag);
+          }, 16);
+          return;
+        }
+      }
+      writeHighlighted(combined);
     };
 
     const onClosed = (label: string) => (payload: { id: string; exitCode?: number }) => {
@@ -228,12 +274,43 @@ export function TerminalPane({ tab, isActive }: Props) {
       observer.disconnect();
       selDispose.dispose();
       dataDispose.dispose();
+      if (tailTimerRef.current) {
+        clearTimeout(tailTimerRef.current);
+        tailTimerRef.current = null;
+      }
+      tailFragRef.current = '';
       unsubOutput();
       unsubExit();
       term.dispose();
       terminalRef.current = null;
     };
   }, [tab.id]);
+
+  // Live instant re-coloring of existing output when syntax profile, theme, or custom dictionary changes
+  useEffect(() => {
+    if (!recolorMountedRef.current) {
+      recolorMountedRef.current = true;
+      return;
+    }
+    const term = terminalRef.current;
+    if (!term || !rawBufferRef.current) return;
+    if (term.buffer.active.type !== 'normal') return;
+    term.reset();
+    term.write(
+      highlightTerminalOutput(rawBufferRef.current, tab.syntaxProfile, {
+        theme: resolveTerminalTheme(settings.terminalTheme, resolvedUiTheme, settings.uiThemeId),
+        customRules: settings.customSyntaxRules,
+        disabledCategories: settings.disabledSyntaxCategories
+      })
+    );
+  }, [
+    tab.syntaxProfile,
+    settings.terminalTheme,
+    settings.uiThemeId,
+    resolvedUiTheme,
+    settings.customSyntaxRules,
+    settings.disabledSyntaxCategories
+  ]);
 
   // Reactively apply terminal settings & theme changes to open terminals
   useEffect(() => {
@@ -465,7 +542,11 @@ export function TerminalPane({ tab, isActive }: Props) {
             <Download className="h-3 w-3" />
           </button>
           <button
-            onClick={() => terminalRef.current?.clear()}
+            onClick={() => {
+              rawBufferRef.current = '';
+              tailFragRef.current = '';
+              terminalRef.current?.clear();
+            }}
             title="Limpar terminal"
             aria-label="Limpar terminal"
             className="rounded p-1 hover:bg-hover hover:text-fg-primary"

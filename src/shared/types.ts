@@ -251,6 +251,7 @@ export interface AppSettings {
   scrollback: number;
   defaultSyntaxHighlight: boolean;
   defaultSyntaxProfile: SyntaxProfile;
+  syntaxUniversalMigrated?: boolean;
   customSyntaxRules?: CustomSyntaxRule[];
   disabledSyntaxCategories?: SyntaxCategoryId[];
   autoLockMinutes: number;

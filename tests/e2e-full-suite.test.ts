@@ -551,4 +551,58 @@ describe('SFTP full CRUD + rename collision/overwrite + SSH auth modes + Tunnels
       rmSync(tmpRoot, { recursive: true, force: true });
     }
   }, 10000);
+
+  it('migrates legacy default syslog settings and sessions to universal while preserving explicit off', () => {
+    const tmpRoot = mkdtempSync(join(tmpdir(), 'termx-syntax-mig-'));
+    try {
+      writeFileSync(
+        join(tmpRoot, 'settings.json'),
+        JSON.stringify({ defaultSyntaxProfile: 'syslog', defaultSyntaxHighlight: true }),
+        'utf8'
+      );
+      writeFileSync(
+        join(tmpRoot, 'sessions.json'),
+        JSON.stringify([
+          {
+            id: 's-legacy',
+            name: 'Altair',
+            folderId: null,
+            protocol: 'ssh',
+            host: '10.255.0.59',
+            port: 22,
+            syntaxHighlight: true,
+            syntaxProfile: 'syslog',
+            autoOpenSftp: true,
+            enableMonitor: true,
+            createdAt: 1,
+            updatedAt: 1
+          },
+          {
+            id: 's-off',
+            name: 'RawSession',
+            folderId: null,
+            protocol: 'ssh',
+            host: '10.255.0.60',
+            port: 22,
+            syntaxHighlight: false,
+            syntaxProfile: 'off',
+            autoOpenSftp: false,
+            enableMonitor: false,
+            createdAt: 1,
+            updatedAt: 1
+          }
+        ]),
+        'utf8'
+      );
+
+      const vault = new VaultStore(tmpRoot, false, createMockDpapi(true));
+      expect(vault.getSettings().defaultSyntaxProfile).toBe('universal');
+      expect(vault.getSettings().syntaxUniversalMigrated).toBe(true);
+      const sessions = vault.getAllCollections().sessions;
+      expect(sessions.find((s) => s.id === 's-legacy')?.syntaxProfile).toBe('universal');
+      expect(sessions.find((s) => s.id === 's-off')?.syntaxProfile).toBe('off');
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
 });

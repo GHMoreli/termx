@@ -61,6 +61,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   scrollback: 10000,
   defaultSyntaxHighlight: true,
   defaultSyntaxProfile: 'universal',
+  syntaxUniversalMigrated: true,
   customSyntaxRules: [],
   disabledSyntaxCategories: [],
   autoLockMinutes: 30,
@@ -163,10 +164,33 @@ export class VaultStore {
     this.sessions = readJsonOrDefault<SessionConfig[]>(this.file('sessions.json'), []);
     this.tunnels = readJsonOrDefault<TunnelConfig[]>(this.file('tunnels.json'), []);
     this.macros = readJsonOrDefault<MacroConfig[]>(this.file('macros.json'), []);
+    const storedSettings = readJsonOrDefault<Partial<AppSettings>>(this.file('settings.json'), {});
     this.settings = {
       ...DEFAULT_SETTINGS,
-      ...readJsonOrDefault<Partial<AppSettings>>(this.file('settings.json'), {})
+      ...storedSettings,
+      syntaxUniversalMigrated: storedSettings.syntaxUniversalMigrated ?? false
     };
+
+    // One-time migration: upgrade legacy default 'syslog' -> 'universal' so existing
+    // switches/routers/OLTs/VMs open vibrantly colored without overwriting explicit 'off'.
+    if (!this.settings.syntaxUniversalMigrated) {
+      if (this.settings.defaultSyntaxProfile === 'syslog') {
+        this.settings.defaultSyntaxProfile = 'universal';
+      }
+      let sessionsUpdated = false;
+      this.sessions = this.sessions.map((s) => {
+        if (s.syntaxHighlight !== false && (!s.syntaxProfile || s.syntaxProfile === 'syslog')) {
+          sessionsUpdated = true;
+          return { ...s, syntaxProfile: 'universal' };
+        }
+        return s;
+      });
+      this.settings.syntaxUniversalMigrated = true;
+      atomicWriteJson(this.file('settings.json'), this.settings);
+      if (sessionsUpdated) {
+        atomicWriteJson(this.file('sessions.json'), this.sessions);
+      }
+    }
   }
 
   getVaultStatus(): VaultStatus {

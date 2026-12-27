@@ -50,7 +50,7 @@ flowchart LR
 
 - **Tokens:** `src/renderer/styles/globals.css` (Dark/Light, densidade, `@layer components`, tokens `--proto-*`, `--role-*`, `--env-*`).
 - **Metadados visuais de protocolo, roles, ambientes e equipamentos ISP/NOC:** `src/renderer/utils/protocol-meta.ts`, `src/renderer/utils/credential-meta.ts`.
-- **Syntax Highlighting ISP/NOC (Universal & Coerente com o Tema):** `src/renderer/utils/syntax-dictionary.ts` e `src/renderer/utils/syntax-highlighter.ts` (7 categorias TrueColor adaptadas automaticamente ao tema ativo via contraste WCAG, perfis `Universal`/`Rede/OLT`/`MikroTik`/`Logs`/`Unix`/`Off`, palavras personalizadas do usuário no `CustomizerModal`).
+- **Syntax Highlighting ISP/NOC (Universal & Coerente com o Tema):** `src/renderer/utils/syntax-dictionary.ts` e `src/renderer/utils/syntax-highlighter.ts` (7 categorias TrueColor adaptadas automaticamente ao tema ativo via contraste WCAG, perfis `Universal`/`Rede/OLT`/`MikroTik`/`Logs`/`Unix`/`Off`, migração automática única do legado `syslog` → `universal`, recolorização instantânea do buffer no `TerminalPane` com coalescência anti-quebra de pacote, palavras personalizadas no `CustomizerModal`).
 - **Métricas visuais:** `src/renderer/components/Workspace/RemoteMetricsStrip.tsx` (barras CPU/RAM/Disco + sparkline SVG RX/TX).
 - **Catálogo de 65 temas (ParksNM + TermX):** `src/renderer/utils/theme-catalog.ts` e `src/renderer/utils/terminal-themes.ts` (modo Unificado/Separado em `CustomizerModal`, `TitleBar`, `StatusBar` e `QuickSearchModal`).
 - **Temas xterm:** `src/renderer/utils/terminal-themes.ts`.

@@ -20,6 +20,7 @@ function shQuote(p: string): string {
 }
 
 export const SFTP_TARGET_EXISTS_PREFIX = 'SFTP_TARGET_EXISTS:';
+const SFTP_OP_TIMEOUT_MS = 6000;
 
 export function formatSftpError(err: unknown, action: string, targetPath?: string): Error {
   const rawMsg = err instanceof Error ? err.message : String(err);
@@ -82,17 +83,44 @@ export class SftpManager {
     const client = this.ssh.getClient(connectionId);
     if (!client) return Promise.reject(new Error('Conexão SSH não está ativa'));
     return new Promise((resolve, reject) => {
+      let settled = false;
+      let activeStream: { destroy?: () => void; close?: () => void } | null = null;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        try {
+          activeStream?.destroy?.();
+          activeStream?.close?.();
+        } catch {
+          // Ignore stream teardown error on timeout
+        }
+        reject(new Error('Tempo esgotado — equipamento não suporta SFTP/shell POSIX'));
+      }, SFTP_OP_TIMEOUT_MS);
       client.exec(cmd, (err, stream) => {
+        activeStream = stream;
         if (err) {
-          reject(err);
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            reject(err);
+          }
           return;
         }
         const chunks: Buffer[] = [];
         const errChunks: Buffer[] = [];
         stream.on('data', (c: Buffer) => chunks.push(c));
         stream.stderr?.on('data', (c: Buffer) => errChunks.push(c));
-        stream.once('error', reject);
+        stream.once('error', (streamErr: Error) => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            reject(streamErr);
+          }
+        });
         stream.once('close', (code: number) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
           if (code && code !== 0 && chunks.length === 0) {
             reject(new Error(Buffer.concat(errChunks).toString('utf8').trim() || `Exit ${code}`));
           } else {
@@ -121,7 +149,18 @@ export class SftpManager {
     if (!client) throw new Error('Conexão SSH não está ativa');
 
     const promise = new Promise<SFTPWrapper>((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        this.sftpHandles.delete(connectionId);
+        this.shellFallback.add(connectionId);
+        reject(new Error('SFTP timeout'));
+      }, SFTP_OP_TIMEOUT_MS);
       client.sftp((err, sftp) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
         if (err) {
           this.sftpHandles.delete(connectionId);
           this.shellFallback.add(connectionId);

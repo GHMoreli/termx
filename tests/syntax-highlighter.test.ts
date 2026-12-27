@@ -114,4 +114,27 @@ describe('syntax-highlighter', () => {
     expect(out).toContain(' down');
     expect(out).not.toContain('\x1b[1;91mdown\x1b[0m');
   });
+
+  it('colors real Huawei S6730 Altair switch output richly (#down, -down, *down, Tun0, V0052, DM4370, CCR-1036, CRS317, More)', () => {
+    const lines = [
+      '<TURBONET-S6730-ALTAIR-01>display interface description',
+      'Eth-Trunk1      down    down      CCR-1036-ESCOLA-ESTADUAL-ALTAIR',
+      'Tun0            up      up        TUNNEL-S6730-GUARACI-OLIMPIA',
+      'Vlanif52        up      up        V0052-DM4370-ONDA-VERDE',
+      'XGE0/0/1        up      up        CRS317-ONDA-VERDE-L2L-N4',
+      'XGE0/0/2        #down   -down     *down  ---- More ----'
+    ].join('\n');
+    const out = highlightTerminalOutput(lines, 'universal');
+    expect(out).toContain('\x1b[94m<TURBONET-S6730-ALTAIR-01>\x1b[0m');
+    expect(out).toContain('\x1b[96mTun0\x1b[0m');
+    expect(out).toContain('\x1b[1;93mCCR-1036\x1b[0m');
+    expect(out).toContain('\x1b[1;93mDM4370\x1b[0m');
+    expect(out).toContain('\x1b[1;93mCRS317\x1b[0m');
+    expect(out).toContain('\x1b[1;93mV0052\x1b[0m');
+    expect(out).toContain('\x1b[1;93mS6730\x1b[0m');
+    expect(out).toContain('\x1b[1;91m#down\x1b[0m');
+    expect(out).toContain('\x1b[1;91m-down\x1b[0m');
+    expect(out).toContain('\x1b[1;91m*down\x1b[0m');
+    expect(out).toContain('\x1b[90m---- More ----\x1b[0m');
+  });
 });
