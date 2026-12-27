@@ -4,6 +4,12 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { VaultStore } from '../src/main/services/vault-store';
 import { parseQuickConnect } from '../src/renderer/utils/quick-connect';
+import {
+  APP_THEMES,
+  findAppTheme,
+  normalizeThemeId,
+  resolveUiThemePreset
+} from '../src/renderer/utils/theme-catalog';
 import { resolveTerminalTheme, TERMINAL_THEMES } from '../src/renderer/utils/terminal-themes';
 import type { TerminalThemeId } from '../src/shared/types';
 
@@ -125,20 +131,87 @@ describe('resolveTerminalTheme', () => {
   });
 });
 
+describe('65-theme catalog (ParksNM + TermX) and Unified/Separated modes', () => {
+  it('registers >= 60 unique themes including all signature ParksNM themes with valid hex colors', () => {
+    expect(APP_THEMES.length).toBeGreaterThanOrEqual(60);
+    expect(APP_THEMES.length).toBe(65);
+    const ids = new Set(APP_THEMES.map((t) => t.id));
+    expect(ids.size).toBe(APP_THEMES.length);
+
+    const requiredIds = [
+      'Parks_Atelier',
+      'NOC_Carbon',
+      'Oceano_Optico',
+      'Nevoa_Optica',
+      'Telecom_Blueprint',
+      'OLED_Black',
+      'Phosphor_CRT',
+      'Amber_Oscilloscope',
+      'Gruvbox_Forge',
+      'Tokyo_Night',
+      'Nord',
+      'Catppuccin_Mocha',
+      'Dracula',
+      'Monokai',
+      'One_Dark',
+      'Solarized_Dark',
+      'Solarized_Light',
+      'termx-dark',
+      'termx-light',
+      'moba-classic',
+      'synthwave-84'
+    ];
+    for (const rid of requiredIds) {
+      expect(ids.has(rid), `Missing theme ${rid}`).toBe(true);
+    }
+
+    for (const t of APP_THEMES) {
+      expect(t.ui['--bg-canvas']).toMatch(/^#[0-9a-fA-F]{6}$/);
+      expect(t.ui['--bg-surface']).toMatch(/^#[0-9a-fA-F]{6}$/);
+      expect(t.ui['--accent']).toMatch(/^#[0-9a-fA-F]{6}$/);
+      expect(t.terminal.background).toMatch(/^#[0-9a-fA-F]{6}$/);
+      expect(t.terminal.foreground).toMatch(/^#[0-9a-fA-F]{6}$/);
+    }
+  });
+
+  it('normalizes legacy aliases and resolves separated UI vs Terminal themes', () => {
+    expect(normalizeThemeId('nord')).toBe('Nord');
+    expect(normalizeThemeId('dracula')).toBe('Dracula');
+    expect(normalizeThemeId('one-dark')).toBe('One_Dark');
+    expect(normalizeThemeId('solarized-dark')).toBe('Solarized_Dark');
+    expect(findAppTheme('nord')?.id).toBe('Nord');
+
+    // Separate mode: UI in Nord, Terminal in Dracula
+    const uiPreset = resolveUiThemePreset('Nord', 'dark', false);
+    const termTheme = resolveTerminalTheme('Dracula', uiPreset.mode, uiPreset.id);
+    expect(uiPreset.id).toBe('Nord');
+    expect(termTheme.background).toBe(findAppTheme('Dracula')?.terminal.background);
+    expect(termTheme.background).not.toBe(findAppTheme('Nord')?.terminal.background);
+
+    // Auto terminal follows active UI theme preset when uiThemeId is supplied
+    const autoFollowParks = resolveTerminalTheme('auto', 'dark', 'Parks_Atelier');
+    expect(autoFollowParks.background).toBe(findAppTheme('Parks_Atelier')?.terminal.background);
+  });
+});
+
 describe('VaultStore AppSettings mode persistence', () => {
-  it('persists uiTheme, density, terminalTheme, cursorStyle, copyOnSelect, rightClickPaste', () => {
+  it('persists uiTheme, uiThemeId, themeLinkMode, density, terminalTheme, cursorStyle, copyOnSelect, rightClickPaste', () => {
     const dir = mkdtempSync(join(tmpdir(), 'termx-settings-'));
     try {
       const store1 = new VaultStore(dir, true);
       const defaults = store1.getSettings();
       expect(defaults.uiTheme).toBe('dark');
+      expect(defaults.uiThemeId).toBe('termx-dark');
+      expect(defaults.themeLinkMode).toBe('unified');
       expect(defaults.density).toBe('comfortable');
       expect(defaults.terminalTheme).toBe('auto');
 
       store1.saveSettings({
-        uiTheme: 'light',
+        uiTheme: 'dark',
+        uiThemeId: 'Nord',
+        themeLinkMode: 'separate',
         density: 'compact',
-        terminalTheme: 'nord',
+        terminalTheme: 'Dracula',
         cursorStyle: 'block',
         cursorBlink: false,
         copyOnSelect: false,
@@ -147,9 +220,11 @@ describe('VaultStore AppSettings mode persistence', () => {
 
       const store2 = new VaultStore(dir, true);
       const reloaded = store2.getSettings();
-      expect(reloaded.uiTheme).toBe('light');
+      expect(reloaded.uiTheme).toBe('dark');
+      expect(reloaded.uiThemeId).toBe('Nord');
+      expect(reloaded.themeLinkMode).toBe('separate');
       expect(reloaded.density).toBe('compact');
-      expect(reloaded.terminalTheme).toBe('nord');
+      expect(reloaded.terminalTheme).toBe('Dracula');
       expect(reloaded.cursorStyle).toBe('block');
       expect(reloaded.cursorBlink).toBe(false);
       expect(reloaded.copyOnSelect).toBe(false);

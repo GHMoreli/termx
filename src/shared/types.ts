@@ -27,16 +27,9 @@ export type UiThemeMode = 'dark' | 'light' | 'system';
 
 export type UiDensity = 'comfortable' | 'compact';
 
-export type TerminalThemeId =
-  | 'auto'
-  | 'termx-dark'
-  | 'termx-light'
-  | 'moba-classic'
-  | 'one-dark'
-  | 'solarized-dark'
-  | 'solarized-light'
-  | 'nord'
-  | 'dracula';
+export type ThemeLinkMode = 'unified' | 'separate';
+
+export type TerminalThemeId = string;
 
 export type CursorStyle = 'bar' | 'block' | 'underline';
 
@@ -244,6 +237,8 @@ export interface AppSettings {
   autoLockMinutes: number;
   autoMigrationDone?: boolean;
   uiTheme: UiThemeMode;
+  uiThemeId?: string;
+  themeLinkMode?: ThemeLinkMode;
   density: UiDensity;
   terminalTheme: TerminalThemeId;
   cursorStyle: CursorStyle;

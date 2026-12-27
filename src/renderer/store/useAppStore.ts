@@ -16,6 +16,7 @@ import type {
   SessionProtocol,
   SftpTransferProgress,
   SyntaxProfile,
+  ThemeLinkMode,
   TunnelConfig,
   TunnelRuntimeStatus,
   UiThemeMode,
@@ -24,6 +25,12 @@ import type {
 } from '../../shared/types';
 import { MacroRecorder, replayMacroSteps } from '../utils/macro-engine';
 import { parseQuickConnect } from '../utils/quick-connect';
+import {
+  applyAppThemeToDocument,
+  DEFAULT_CUSTOM_ACCENT,
+  findAppTheme,
+  resolveUiThemePreset
+} from '../utils/theme-catalog';
 
 export type TerminalProtocol = 'local' | 'ssh' | 'scp' | 'mosh' | 'telnet' | 'rlogin' | 'rsh' | 'serial';
 
@@ -157,6 +164,8 @@ interface AppState {
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   setResolvedUiTheme: (theme: 'dark' | 'light') => void;
   cycleUiTheme: () => Promise<void>;
+  selectTheme: (themeId: string, target?: 'both' | 'ui' | 'terminal') => Promise<void>;
+  setThemeLinkMode: (mode: ThemeLinkMode) => Promise<void>;
   toggleFocusMode: () => void;
   runAutoImport: (force?: boolean) => Promise<void>;
   refreshX11Status: () => Promise<void>;
@@ -245,15 +254,6 @@ function maxPanesForLayout(mode: LayoutMode): number {
   if (mode === 'single') return 1;
   if (mode === 'grid-4') return 4;
   return 2;
-}
-
-function computeResolvedTheme(mode: UiThemeMode): 'dark' | 'light' {
-  if (mode === 'light') return 'light';
-  if (mode === 'dark') return 'dark';
-  if (typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: light)').matches) {
-    return 'light';
-  }
-  return 'dark';
 }
 
 function isValidHexColor(value: string): boolean {
@@ -479,6 +479,8 @@ export const useAppStore = create<AppState>((set, get) => {
       defaultSyntaxProfile: 'syslog',
       autoLockMinutes: 30,
       uiTheme: 'dark',
+      uiThemeId: 'termx-dark',
+      themeLinkMode: 'unified',
       density: 'comfortable',
       terminalTheme: 'auto',
       cursorStyle: 'bar',
@@ -563,25 +565,40 @@ export const useAppStore = create<AppState>((set, get) => {
       set({ customProfile: profile });
       if (typeof document !== 'undefined') {
         document.title = profile.appTitle || 'TermX';
-        if (profile.accentColor && isValidHexColor(profile.accentColor)) {
-          document.documentElement.style.setProperty('--accent', profile.accentColor);
-          document.documentElement.style.setProperty('--accent-hover', profile.accentColor);
-        }
+        const st = get();
+        const prefersLight = window.matchMedia('(prefers-color-scheme: light)').matches;
+        const preset = resolveUiThemePreset(st.settings.uiThemeId, st.settings.uiTheme, prefersLight);
+        const accentOverride =
+          profile.accentColor &&
+          isValidHexColor(profile.accentColor) &&
+          profile.accentColor.toLowerCase() !== DEFAULT_CUSTOM_ACCENT.toLowerCase()
+            ? profile.accentColor
+            : undefined;
+        applyAppThemeToDocument(preset, st.settings.density, accentOverride);
       }
     },
 
     updateSettings: async (patch) => {
       const merged = { ...get().settings, ...patch };
-      const resolvedUiTheme = computeResolvedTheme(merged.uiTheme);
+      const prefersLight =
+        typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: light)').matches;
+      const preset = resolveUiThemePreset(merged.uiThemeId, merged.uiTheme, prefersLight);
+      const resolvedUiTheme = preset.mode;
       set({ settings: merged, resolvedUiTheme });
       if (typeof document !== 'undefined') {
-        document.documentElement.dataset.theme = resolvedUiTheme;
-        document.documentElement.dataset.density = merged.density;
+        const customAccent = get().customProfile.accentColor;
+        const accentOverride =
+          customAccent &&
+          isValidHexColor(customAccent) &&
+          customAccent.toLowerCase() !== DEFAULT_CUSTOM_ACCENT.toLowerCase()
+            ? customAccent
+            : undefined;
+        applyAppThemeToDocument(preset, merged.density, accentOverride);
       }
       try {
         const saved = await window.termx.saveSettings(patch);
-        const nextResolved = computeResolvedTheme(saved.uiTheme);
-        set({ settings: { ...merged, ...saved }, resolvedUiTheme: nextResolved });
+        const nextPreset = resolveUiThemePreset(saved.uiThemeId ?? merged.uiThemeId, saved.uiTheme, prefersLight);
+        set({ settings: { ...merged, ...saved }, resolvedUiTheme: nextPreset.mode });
       } catch (err) {
         get().addToast('error', err instanceof Error ? err.message : 'Erro ao salvar configurações');
       }
@@ -595,9 +612,65 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     cycleUiTheme: async () => {
-      const current = get().settings.uiTheme;
-      const next: UiThemeMode = current === 'dark' ? 'light' : current === 'light' ? 'system' : 'dark';
-      await get().updateSettings({ uiTheme: next });
+      const current = get().settings;
+      const linkMode = current.themeLinkMode ?? 'unified';
+      const next: UiThemeMode = current.uiTheme === 'dark' ? 'light' : current.uiTheme === 'light' ? 'system' : 'dark';
+      if (linkMode === 'unified') {
+        const nextId = next === 'light' ? 'termx-light' : 'termx-dark';
+        await get().updateSettings({
+          uiTheme: next,
+          uiThemeId: nextId,
+          terminalTheme: next === 'system' ? 'auto' : nextId
+        });
+      } else {
+        await get().updateSettings({ uiTheme: next });
+      }
+    },
+
+    selectTheme: async (themeId, target) => {
+      const preset = findAppTheme(themeId);
+      if (!preset) return;
+      const linkMode = get().settings.themeLinkMode ?? 'unified';
+      const effectiveTarget = target ?? (linkMode === 'unified' ? 'both' : 'ui');
+      if (effectiveTarget === 'both') {
+        await get().updateSettings({
+          themeLinkMode: 'unified',
+          uiThemeId: preset.id,
+          uiTheme: preset.mode,
+          terminalTheme: preset.id
+        });
+      } else if (effectiveTarget === 'ui') {
+        await get().updateSettings({
+          uiThemeId: preset.id,
+          uiTheme: preset.mode
+        });
+      } else {
+        await get().updateSettings({
+          terminalTheme: preset.id
+        });
+      }
+    },
+
+    setThemeLinkMode: async (mode) => {
+      const s = get().settings;
+      const prefersLight =
+        typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: light)').matches;
+      const activeUi = resolveUiThemePreset(s.uiThemeId, s.uiTheme, prefersLight);
+      if (mode === 'unified') {
+        await get().updateSettings({
+          themeLinkMode: 'unified',
+          uiThemeId: activeUi.id,
+          uiTheme: activeUi.mode,
+          terminalTheme: activeUi.id
+        });
+      } else {
+        const nextTerm = s.terminalTheme === 'auto' ? activeUi.id : s.terminalTheme;
+        await get().updateSettings({
+          themeLinkMode: 'separate',
+          uiThemeId: activeUi.id,
+          terminalTheme: nextTerm
+        });
+      }
     },
 
     toggleFocusMode: () => {
@@ -642,13 +715,16 @@ export const useAppStore = create<AppState>((set, get) => {
         ...get().settings,
         ...data.settings
       };
+      const prefersLight =
+        typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: light)').matches;
+      const preset = resolveUiThemePreset(nextSettings.uiThemeId, nextSettings.uiTheme, prefersLight);
       set({
         folders: data.folders,
         sessions: data.sessions,
         tunnels: data.tunnels,
         macros: data.macros,
         settings: nextSettings,
-        resolvedUiTheme: computeResolvedTheme(nextSettings.uiTheme)
+        resolvedUiTheme: preset.mode
       });
     },
 

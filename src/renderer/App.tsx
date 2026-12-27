@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Minimize2, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { CustomizerModal } from './components/Modals/CustomizerModal';
 import { DaemonManagerModal } from './components/Modals/DaemonManagerModal';
 import { NetworkToolsModal } from './components/Modals/NetworkToolsModal';
@@ -14,6 +14,11 @@ import { StatusBar } from './components/StatusBar';
 import { TitleBar } from './components/TitleBar';
 import { WorkspaceGrid } from './components/Workspace/WorkspaceGrid';
 import { useAppStore } from './store/useAppStore';
+import {
+  applyAppThemeToDocument,
+  DEFAULT_CUSTOM_ACCENT,
+  resolveUiThemePreset
+} from './utils/theme-catalog';
 
 export function App() {
   const {
@@ -33,6 +38,7 @@ export function App() {
     addToast,
     vaultStatus,
     settings,
+    customProfile,
     focusMode,
     toasts,
     dismissToast
@@ -108,21 +114,20 @@ export function App() {
     };
   }, []);
 
-  // Sync UI theme and density tokens
+  // Sync UI theme preset, accent override and density tokens
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: light)');
     const apply = () => {
-      const resolved =
-        settings.uiTheme === 'light'
-          ? 'light'
-          : settings.uiTheme === 'dark'
-            ? 'dark'
-            : media.matches
-              ? 'light'
-              : 'dark';
-      document.documentElement.dataset.theme = resolved;
-      document.documentElement.dataset.density = settings.density;
-      setResolvedUiTheme(resolved);
+      const preset = resolveUiThemePreset(settings.uiThemeId, settings.uiTheme, media.matches);
+      const customAccent = customProfile.accentColor;
+      const accentOverride =
+        customAccent &&
+        /^#[0-9a-fA-F]{6}$/.test(customAccent) &&
+        customAccent.toLowerCase() !== DEFAULT_CUSTOM_ACCENT.toLowerCase()
+          ? customAccent
+          : undefined;
+      applyAppThemeToDocument(preset, settings.density, accentOverride);
+      setResolvedUiTheme(preset.mode);
     };
     apply();
     if (settings.uiTheme === 'system') {
@@ -130,7 +135,7 @@ export function App() {
       return () => media.removeEventListener('change', apply);
     }
     return undefined;
-  }, [settings.uiTheme, settings.density, setResolvedUiTheme]);
+  }, [settings.uiTheme, settings.uiThemeId, settings.density, customProfile.accentColor, setResolvedUiTheme]);
 
   // Vault auto-lock timer
   useEffect(() => {
@@ -168,17 +173,6 @@ export function App() {
 
       {!focusMode && <StatusBar />}
 
-      {focusMode && (
-        <button
-          onClick={toggleFocusMode}
-          title="Sair do modo foco (F11)"
-          className="popover-surface fixed right-3 top-2 z-40 flex items-center gap-1.5 rounded-[5px] px-2.5 py-1 text-[11px] font-medium text-fg-secondary hover:bg-hover hover:text-fg-primary"
-        >
-          <Minimize2 className="h-3.5 w-3.5" />
-          <span>Sair do foco (F11)</span>
-        </button>
-      )}
-
       <SessionModal />
       <TunnelManagerModal />
       <VaultModal />
@@ -189,7 +183,7 @@ export function App() {
       <PluginManagerModal />
       <CustomizerModal />
 
-      <div className="pointer-events-none fixed bottom-9 right-4 z-50 flex flex-col gap-1.5">
+      <div className={`pointer-events-none fixed right-4 z-50 flex flex-col gap-1.5 ${focusMode ? 'bottom-3' : 'bottom-9'}`}>
         {toasts.map((t) => (
           <div
             key={t.id}

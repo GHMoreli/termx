@@ -1,5 +1,6 @@
 import type { SyntaxProfile } from '../../shared/types';
 import { useAppStore, type TerminalTab } from '../store/useAppStore';
+import { findAppTheme, resolveUiThemePreset } from '../utils/theme-catalog';
 
 export function StatusBar() {
   const {
@@ -13,7 +14,6 @@ export function StatusBar() {
     multiExecEnabled,
     settings,
     updateSettings,
-    cycleUiTheme,
     setTabSyntaxProfile,
     setTunnelModalOpen,
     setDaemonModalOpen,
@@ -50,8 +50,15 @@ export function StatusBar() {
       ? activeTab.kind.toUpperCase()
       : 'Pronto';
 
-  const themeText =
-    settings.uiTheme === 'dark' ? 'Escuro' : settings.uiTheme === 'light' ? 'Claro' : 'Sistema';
+  const prefersLight =
+    typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: light)').matches;
+  const uiPreset = resolveUiThemePreset(settings.uiThemeId, settings.uiTheme, prefersLight);
+  const termPreset =
+    settings.terminalTheme === 'auto' ? uiPreset : findAppTheme(settings.terminalTheme) ?? uiPreset;
+  const themeLabel =
+    (settings.themeLinkMode ?? 'unified') === 'separate' && uiPreset.id !== termPreset.id
+      ? `UI: ${uiPreset.label} · Term: ${termPreset.label}`
+      : uiPreset.label;
 
   return (
     <footer className="flex h-6 shrink-0 items-center justify-between border-t border-border-subtle bg-surface px-3 text-[11px] text-fg-secondary select-none tabular-nums">
@@ -114,11 +121,11 @@ export function StatusBar() {
         )}
 
         <button
-          onClick={() => void cycleUiTheme()}
-          title="Alternar tema da interface"
-          className="hover:text-fg-primary"
+          onClick={() => setCustomizerModalOpen(true)}
+          title="Abrir galeria de temas (ParksNM & TermX)"
+          className="max-w-[240px] truncate hover:text-fg-primary"
         >
-          {themeText}
+          {themeLabel}
         </button>
 
         <button

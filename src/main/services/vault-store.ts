@@ -63,6 +63,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   defaultSyntaxProfile: 'syslog',
   autoLockMinutes: 30,
   uiTheme: 'dark',
+  uiThemeId: 'termx-dark',
+  themeLinkMode: 'unified',
   density: 'comfortable',
   terminalTheme: 'auto',
   cursorStyle: 'bar',

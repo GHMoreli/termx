@@ -7,7 +7,7 @@ flowchart LR
   App["App Shell (Dark / Light / System · Confortável / Compacto)"]
   App --> TitleBar["TitleBar (Sessão, Shell, Ferramentas, Busca, Layout, MultiExec, Tema, Foco)"]
   App --> Sidebar["Sidebar Rail (Sessões · SFTP · Macros · Atalhos)"]
-  App --> Workspace["WorkspaceGrid (1 · 2V · 2H · 2x2)"]
+  Workspace --> WorkspaceGrid["WorkspaceGrid (1 · 2V · 2H · 2x2 · Sair do foco inline na TabBar)"]
   App --> StatusBar["StatusBar (Status, Túneis, Servidores, X11, Métricas, Syntax, Tema, Densidade)"]
 
   Sidebar --> SessionTree["SessionTree (Badges protocolo/equipamento/ambiente/role, Notas, Menu de contexto, Conectar como...)"]
@@ -43,7 +43,7 @@ flowchart LR
   - Sobrescrita usa `ext_openssh_rename` (`posix-rename@openssh.com`) com fallback `mv -f --`.
   - Códigos SFTP v3 (`2`, `3`, `4`, `8`) traduzidos em português por `formatSftpError`.
 - **Protocolos (13):** `local`, `ssh` (`ssh2` BoringSSL-safe + `keyboard-interactive` + OpenSSH nativo, Jump Host, X11), `scp`, `mosh`, `telnet`, `rlogin`, `rsh`, `rdp`, `vnc`, `xdmcp`, `ftp`/`ftps`, `serial`, `web`.
-- **Modos de interface:** `dark` / `light` / `system`, `comfortable` / `compact`, `single` / `split-v` / `split-h` / `grid-4`, `MultiExec`, Modo Foco (`F11`).
+- **Modos de interface:** `dark` / `light` / `system`, `comfortable` / `compact`, `single` / `split-v` / `split-h` / `grid-4`, `MultiExec`, Modo Foco (`F11` com botão inline na TabBar, zero sobreposição), **65 temas** (57 ParksNM + 8 TermX/Extras) em modo **Unificado** ou **Separado** (UI ≠ Terminal).
 
 ## 3. Componentes e Tokens Ativos
 
@@ -51,6 +51,7 @@ flowchart LR
 - **Metadados visuais de protocolo, roles, ambientes e equipamentos ISP/NOC:** `src/renderer/utils/protocol-meta.ts`, `src/renderer/utils/credential-meta.ts`.
 - **Syntax Highlighting ISP/NOC:** `src/renderer/utils/syntax-highlighter.ts` (Huawei/Datacom/MikroTik/OLT/GPON, `*down`/`up(s)`, interfaces, headers, MACs Huawei, alarme óptico `dBm`).
 - **Métricas visuais:** `src/renderer/components/Workspace/RemoteMetricsStrip.tsx` (barras CPU/RAM/Disco + sparkline SVG RX/TX).
+- **Catálogo de 65 temas (ParksNM + TermX):** `src/renderer/utils/theme-catalog.ts` e `src/renderer/utils/terminal-themes.ts` (modo Unificado/Separado em `CustomizerModal`, `TitleBar`, `StatusBar` e `QuickSearchModal`).
 - **Temas xterm:** `src/renderer/utils/terminal-themes.ts`.
 - **Quick Connect multi-protocolo:** `src/renderer/utils/quick-connect.ts`.
 
@@ -65,3 +66,5 @@ flowchart LR
 - [x] Badges visuais de nível de acesso (`Root`, `Admin`, `User`, `Read Only`, `Service`), tipos ISP/NOC (`VM`, `Servidor`, `OLT`, `Switch`, `Router`, `Firewall`, `Rádio/PTP`), ambientes (`PROD`/`HML`/`DEV`/`LAB`) e notas em VMs/usuários
 - [x] Syntax highlighting ISP/NOC (`*down`, `up(s)`, `Eth-Trunk`, `XGE`, `100GE`, `Vlanif`, `OLT`/`ONU`/`ONT`, `dBm`) + alternador 1-clique no `TerminalPane`
 - [x] Auditoria CDP zero-overlap em `1420x900` e `960x620` (Dark e Light, `0` erros de console)
+- [x] Modo Foco (`F11`) com botão inline na TabBar sem sobrepor abas/toolbar (`FOCUS_MODE_CHECK` `overlaps: []`)
+- [x] Catálogo de 65 temas (57 ParksNM + 8 TermX) com modo Unificado (`Parks_Atelier` `#e8833a`) e Separado (`Nord` UI + `Dracula` Terminal) validados via Vitest e CDP

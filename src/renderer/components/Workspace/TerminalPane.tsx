@@ -106,7 +106,7 @@ export function TerminalPane({ tab, isActive }: Props) {
       fontSize: settings.fontSize,
       fontFamily: settings.fontFamily,
       scrollback: settings.scrollback,
-      theme: resolveTerminalTheme(settings.terminalTheme, resolvedUiTheme)
+      theme: resolveTerminalTheme(settings.terminalTheme, resolvedUiTheme, settings.uiThemeId)
     });
 
     const fitAddon = new FitAddon();
@@ -237,7 +237,7 @@ export function TerminalPane({ tab, isActive }: Props) {
     term.options.scrollback = settings.scrollback;
     term.options.cursorStyle = settings.cursorStyle;
     term.options.cursorBlink = settings.cursorBlink;
-    term.options.theme = resolveTerminalTheme(settings.terminalTheme, resolvedUiTheme);
+    term.options.theme = resolveTerminalTheme(settings.terminalTheme, resolvedUiTheme, settings.uiThemeId);
     requestAnimationFrame(() => {
       try {
         fitAddonRef.current?.fit();
@@ -252,6 +252,7 @@ export function TerminalPane({ tab, isActive }: Props) {
     settings.cursorStyle,
     settings.cursorBlink,
     settings.terminalTheme,
+    settings.uiThemeId,
     resolvedUiTheme
   ]);
 
@@ -297,7 +298,7 @@ export function TerminalPane({ tab, isActive }: Props) {
     else searchAddonRef.current?.findNext(query, opts);
   };
 
-  const termTheme = resolveTerminalTheme(settings.terminalTheme, resolvedUiTheme);
+  const termTheme = resolveTerminalTheme(settings.terminalTheme, resolvedUiTheme, settings.uiThemeId);
   const endpointLabel = tab.session?.host
     ? `${tab.session.username ? `${tab.session.username}@` : ''}${tab.session.host}:${tab.session.port ?? ''}`
     : tab.session?.serialPort

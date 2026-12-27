@@ -7,6 +7,7 @@ import {
   Maximize2,
   Moon,
   Network,
+  Palette,
   Radar,
   Radio,
   Search,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { DEVICE_TYPE_META, ENV_META } from '../../utils/credential-meta';
+import { APP_THEMES } from '../../utils/theme-catalog';
 
 export function QuickSearchModal() {
   const {
@@ -32,6 +34,7 @@ export function QuickSearchModal() {
     toggleMultiExec,
     toggleFocusMode,
     updateSettings,
+    selectTheme,
     setNetworkToolsModalOpen,
     setDaemonModalOpen,
     setTunnelModalOpen
@@ -69,13 +72,25 @@ export function QuickSearchModal() {
       { label: 'Abrir Servidores Locais e Cron', icon: ServerCog, action: () => setDaemonModalOpen(true) },
       { label: 'Abrir Túneis SSH', icon: Network, action: () => setTunnelModalOpen(true) }
     ].filter((c) => !q || c.label.toLowerCase().includes(q));
-    return { sessMatches, shellMatches, commands };
+    const themeMatches = q
+      ? APP_THEMES.filter(
+          (t) =>
+            t.label.toLowerCase().includes(q) ||
+            t.id.toLowerCase().includes(q) ||
+            t.tagline.toLowerCase().includes(q) ||
+            t.source.toLowerCase().includes(q)
+        ).slice(0, 8)
+      : [];
+    return { sessMatches, shellMatches, commands, themeMatches };
   }, [query, sessions, detectedShells]);
 
   if (!quickSearchOpen) return null;
 
   const hasResults =
-    matches.sessMatches.length > 0 || matches.shellMatches.length > 0 || matches.commands.length > 0;
+    matches.sessMatches.length > 0 ||
+    matches.shellMatches.length > 0 ||
+    matches.commands.length > 0 ||
+    matches.themeMatches.length > 0;
 
   return (
     <div
@@ -164,6 +179,34 @@ export function QuickSearchModal() {
                 {sh.label}
               </span>
               <span className="text-[11px] text-fg-muted">Shell local</span>
+            </button>
+          ))}
+
+          {matches.themeMatches.map((t) => (
+            <button
+              key={`theme-${t.id}`}
+              onClick={() => {
+                setQuickSearchOpen(false);
+                void selectTheme(t.id);
+              }}
+              className="flex w-full items-center justify-between gap-2 rounded-[4px] px-2.5 py-2 text-left hover:bg-hover"
+            >
+              <span className="flex min-w-0 items-center gap-2 text-fg-primary">
+                <Palette className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
+                <span className="truncate font-medium">Tema: {t.label}</span>
+              </span>
+              <span className="flex shrink-0 items-center gap-1.5">
+                <span className="flex gap-0.5">
+                  {t.swatches.slice(0, 4).map((hex, i) => (
+                    <span
+                      key={i}
+                      className="h-2.5 w-2.5 rounded-[2px] border border-border-default"
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </span>
+                <span className="text-[10px] text-fg-muted">{t.source === 'parksnm' ? 'ParksNM' : 'TermX'}</span>
+              </span>
             </button>
           ))}
 

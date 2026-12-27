@@ -1,19 +1,31 @@
-import { useEffect, useState } from 'react';
-import { HardDriveDownload, MonitorUp, RefreshCw, Sliders, X } from 'lucide-react';
-import type { CursorStyle, LocalShellType, SyntaxProfile, UiDensity, UiThemeMode } from '../../../shared/types';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Check,
+  HardDriveDownload,
+  Link2,
+  MonitorUp,
+  Palette,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Sliders,
+  Unlink2,
+  X
+} from 'lucide-react';
+import type { CursorStyle, LocalShellType, SyntaxProfile, UiDensity } from '../../../shared/types';
 import { useAppStore } from '../../store/useAppStore';
-import { TERMINAL_THEMES } from '../../utils/terminal-themes';
+import {
+  ACCENT_PRESETS,
+  APP_THEMES,
+  DEFAULT_CUSTOM_ACCENT,
+  findAppTheme,
+  resolveUiThemePreset,
+  THEME_CATEGORY_LABELS,
+  THEME_CATEGORY_ORDER,
+  type ThemeCategory
+} from '../../utils/theme-catalog';
 
 type SettingsTab = 'appearance' | 'terminal' | 'x11' | 'profile';
-
-const ACCENT_PRESETS = [
-  { label: 'Azul', hex: '#0ea5e9' },
-  { label: 'Ciano', hex: '#0891b2' },
-  { label: 'Verde', hex: '#16a34a' },
-  { label: 'Âmbar', hex: '#d97706' },
-  { label: 'Coral', hex: '#e11d48' },
-  { label: 'Ardósia', hex: '#475569' }
-];
 
 const FONT_PRESETS = [
   '"Cascadia Code", "JetBrains Mono", Consolas, monospace',
@@ -27,7 +39,10 @@ export function CustomizerModal() {
     customizerModalOpen,
     setCustomizerModalOpen,
     settings,
+    resolvedUiTheme,
     updateSettings,
+    selectTheme,
+    setThemeLinkMode,
     detectedShells,
     x11Status,
     refreshX11Status,
@@ -38,23 +53,67 @@ export function CustomizerModal() {
 
   const [tab, setTab] = useState<SettingsTab>('appearance');
   const [appTitle, setAppTitle] = useState('TermX');
-  const [accentColor, setAccentColor] = useState('#0ea5e9');
+  const [accentColor, setAccentColor] = useState(DEFAULT_CUSTOM_ACCENT);
   const [startupScript, setStartupScript] = useState('');
+
+  const [themeQuery, setThemeQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<ThemeCategory | 'all'>('all');
+  const [modeFilter, setModeFilter] = useState<'all' | 'dark' | 'light'>('all');
+  const [separateTarget, setSeparateTarget] = useState<'ui' | 'terminal'>('ui');
 
   useEffect(() => {
     if (!customizerModalOpen) return;
     void window.termx.customizerGet().then((p) => {
       setAppTitle(p.appTitle);
-      setAccentColor(p.accentColor);
+      setAccentColor(p.accentColor || DEFAULT_CUSTOM_ACCENT);
       setStartupScript(p.startupScript ?? '');
     });
     void refreshX11Status();
   }, [customizerModalOpen]);
 
+  const filteredThemes = useMemo(() => {
+    const q = themeQuery.trim().toLowerCase();
+    return APP_THEMES.filter((t) => {
+      if (categoryFilter !== 'all' && t.category !== categoryFilter) return false;
+      if (modeFilter !== 'all' && t.mode !== modeFilter) return false;
+      if (!q) return true;
+      return (
+        t.label.toLowerCase().includes(q) ||
+        t.id.toLowerCase().includes(q) ||
+        t.tagline.toLowerCase().includes(q) ||
+        t.source.toLowerCase().includes(q) ||
+        THEME_CATEGORY_LABELS[t.category].toLowerCase().includes(q)
+      );
+    });
+  }, [themeQuery, categoryFilter, modeFilter]);
+
+  const categoryCounts = useMemo(() => {
+    const map: Record<ThemeCategory, number> = {
+      signature: 0,
+      termx: 0,
+      classic: 0,
+      editorial: 0,
+      instrument: 0
+    };
+    for (const t of APP_THEMES) map[t.category]++;
+    return map;
+  }, []);
+
   if (!customizerModalOpen) return null;
 
+  const linkMode = settings.themeLinkMode ?? 'unified';
+  const prefersLight =
+    typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: light)').matches;
+  const activeUiPreset = resolveUiThemePreset(settings.uiThemeId, settings.uiTheme, prefersLight);
+  const activeTermPreset =
+    settings.terminalTheme === 'auto'
+      ? activeUiPreset
+      : findAppTheme(settings.terminalTheme) ??
+        findAppTheme(resolvedUiTheme === 'light' ? 'termx-light' : 'termx-dark') ??
+        APP_THEMES[0];
+
   const tabs: Array<{ id: SettingsTab; label: string }> = [
-    { id: 'appearance', label: 'Aparência e Modos' },
+    { id: 'appearance', label: `Temas e Modos (${APP_THEMES.length})` },
     { id: 'terminal', label: 'Terminal' },
     { id: 'x11', label: 'SSH e X11' },
     { id: 'profile', label: 'Perfil e Migração' }
@@ -62,7 +121,7 @@ export function CustomizerModal() {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4">
-      <div className="popover-surface flex max-h-[86vh] w-full max-w-2xl flex-col rounded-[8px]">
+      <div className="popover-surface flex max-h-[88vh] w-full max-w-3xl flex-col rounded-[8px]">
         <div className="flex items-center justify-between border-b border-border-subtle px-4 py-3">
           <div className="flex items-center gap-2 text-[13px] font-semibold text-fg-primary">
             <Sliders className="h-4 w-4 text-fg-muted" />
@@ -96,34 +155,325 @@ export function CustomizerModal() {
         <div className="flex-1 space-y-4 overflow-y-auto p-4 text-[12px]">
           {tab === 'appearance' && (
             <>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1.5 block text-[11px] font-medium text-fg-secondary">
-                    Tema da interface
-                  </label>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(
-                      [
-                        { id: 'dark', label: 'Escuro' },
-                        { id: 'light', label: 'Claro' },
-                        { id: 'system', label: 'Sistema' }
-                      ] as Array<{ id: UiThemeMode; label: string }>
-                    ).map((opt) => (
+              {/* Unified vs Separated Theme Link Mode */}
+              <div
+                data-testid="theme-link-mode"
+                className="flex flex-col gap-2.5 rounded-[6px] border border-border-subtle bg-canvas p-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
+                    <Palette className="h-3.5 w-3.5" />
+                    <span>Modo de aplicação dos temas</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="mode-unified"
+                      onClick={() => void setThemeLinkMode('unified')}
+                      className={`inline-flex items-center gap-1.5 rounded-[5px] border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                        linkMode === 'unified'
+                          ? 'border-accent bg-accent-subtle text-accent-text'
+                          : 'border-border-default bg-surface text-fg-secondary hover:bg-hover hover:text-fg-primary'
+                      }`}
+                    >
+                      <Link2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>Unificado</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="mode-separate"
+                      onClick={() => void setThemeLinkMode('separate')}
+                      className={`inline-flex items-center gap-1.5 rounded-[5px] border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                        linkMode === 'separate'
+                          ? 'border-accent bg-accent-subtle text-accent-text'
+                          : 'border-border-default bg-surface text-fg-secondary hover:bg-hover hover:text-fg-primary'
+                      }`}
+                    >
+                      <Unlink2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>Separado</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live Dual Preview */}
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (linkMode === 'separate') setSeparateTarget('ui');
+                    }}
+                    className={`flex items-center justify-between gap-2 rounded-[5px] border px-2.5 py-2 text-left transition-colors ${
+                      linkMode === 'separate' && separateTarget === 'ui'
+                        ? 'border-accent bg-accent-subtle'
+                        : 'border-border-subtle bg-surface'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
+                        Interface (UI)
+                      </div>
+                      <div className="truncate text-[12px] font-medium text-fg-primary">
+                        {activeUiPreset.label}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 gap-1">
+                      {activeUiPreset.swatches.slice(0, 4).map((hex, i) => (
+                        <span
+                          key={i}
+                          className="h-3.5 w-3.5 rounded-[3px] border border-border-default"
+                          style={{ backgroundColor: hex }}
+                        />
+                      ))}
+                    </div>
+                  </button>
+
+                  <div
+                    onClick={() => {
+                      if (linkMode === 'separate') setSeparateTarget('terminal');
+                    }}
+                    className={`flex cursor-pointer items-center justify-between gap-2 rounded-[5px] border px-2.5 py-1.5 transition-colors ${
+                      linkMode === 'separate' && separateTarget === 'terminal'
+                        ? 'border-accent bg-accent-subtle'
+                        : 'border-border-subtle bg-surface'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
+                        Terminal {settings.terminalTheme === 'auto' ? '(segue UI)' : ''}
+                      </div>
+                      <div className="truncate text-[12px] font-medium text-fg-primary">
+                        {activeTermPreset.label}
+                      </div>
+                    </div>
+                    <div
+                      className="shrink-0 rounded-[4px] border border-border-default px-2 py-1 font-mono text-[10px]"
+                      style={{
+                        backgroundColor: activeTermPreset.terminal.background,
+                        color: activeTermPreset.terminal.foreground
+                      }}
+                    >
+                      <span>XGE0/0/1 </span>
+                      <span style={{ color: activeTermPreset.terminal.brightGreen ?? activeTermPreset.terminal.green }}>
+                        up
+                      </span>{' '}
+                      <span style={{ color: activeTermPreset.terminal.brightRed ?? activeTermPreset.terminal.red }}>
+                        *down
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {linkMode === 'separate' && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] text-fg-muted">Aplicar clique em:</span>
                       <button
-                        key={opt.id}
-                        onClick={() => void updateSettings({ uiTheme: opt.id })}
-                        className={`rounded-[5px] border px-2 py-1.5 text-[12px] font-medium transition-colors ${
-                          settings.uiTheme === opt.id
+                        type="button"
+                        data-testid="target-ui"
+                        onClick={() => setSeparateTarget('ui')}
+                        className={`rounded-[4px] border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${
+                          separateTarget === 'ui'
                             ? 'border-accent bg-accent-subtle text-accent-text'
-                            : 'border-border-default bg-canvas text-fg-secondary hover:bg-hover hover:text-fg-primary'
+                            : 'border-border-default bg-surface text-fg-secondary hover:bg-hover'
                         }`}
                       >
-                        {opt.label}
+                        Interface (UI)
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="target-terminal"
+                        onClick={() => setSeparateTarget('terminal')}
+                        className={`rounded-[4px] border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${
+                          separateTarget === 'terminal'
+                            ? 'border-accent bg-accent-subtle text-accent-text'
+                            : 'border-border-default bg-surface text-fg-secondary hover:bg-hover'
+                        }`}
+                      >
+                        Terminal
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {separateTarget === 'terminal' && (
+                        <button
+                          type="button"
+                          onClick={() => void updateSettings({ terminalTheme: 'auto' })}
+                          className="btn-ghost px-2 py-0.5 text-[10px]"
+                        >
+                          Seguir UI (Auto)
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void setThemeLinkMode('unified')}
+                        className="btn-ghost px-2 py-0.5 text-[10px]"
+                      >
+                        Igualar ambos
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Search & Category / Mode Filters */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative min-w-[200px] flex-1">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-muted" />
+                    <input
+                      data-testid="theme-search"
+                      value={themeQuery}
+                      onChange={(e) => setThemeQuery(e.target.value)}
+                      placeholder={`Buscar entre ${APP_THEMES.length} temas (ParksNM, Nord, Dracula, OLT...)`}
+                      className="surface-input pl-8"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        { id: 'all', label: 'Todos' },
+                        { id: 'dark', label: 'Escuros' },
+                        { id: 'light', label: 'Claros' }
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setModeFilter(m.id)}
+                        className={`rounded-[4px] border px-2 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                          modeFilter === m.id
+                            ? 'border-accent bg-accent-subtle text-accent-text'
+                            : 'border-border-subtle bg-canvas text-fg-muted hover:text-fg-primary'
+                        }`}
+                      >
+                        {m.label}
                       </button>
                     ))}
                   </div>
                 </div>
 
+                <div className="flex flex-wrap gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setCategoryFilter('all')}
+                    className={`rounded-[4px] border px-2 py-0.5 text-[10px] font-medium whitespace-nowrap transition-colors ${
+                      categoryFilter === 'all'
+                        ? 'border-accent bg-accent-subtle text-accent-text'
+                        : 'border-border-subtle bg-canvas text-fg-muted hover:text-fg-primary'
+                    }`}
+                  >
+                    Todos ({APP_THEMES.length})
+                  </button>
+                  {THEME_CATEGORY_ORDER.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setCategoryFilter(cat)}
+                      className={`rounded-[4px] border px-2 py-0.5 text-[10px] font-medium whitespace-nowrap transition-colors ${
+                        categoryFilter === cat
+                          ? 'border-accent bg-accent-subtle text-accent-text'
+                          : 'border-border-subtle bg-canvas text-fg-muted hover:text-fg-primary'
+                      }`}
+                    >
+                      {THEME_CATEGORY_LABELS[cat]} ({categoryCounts[cat]})
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 65-Theme Visual Gallery */}
+              {filteredThemes.length === 0 ? (
+                <div className="rounded-[6px] border border-border-subtle bg-canvas px-4 py-8 text-center text-fg-muted">
+                  Nenhum tema encontrado para &ldquo;{themeQuery}&rdquo;.
+                </div>
+              ) : (
+                <div className="grid max-h-[310px] grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3">
+                  {filteredThemes.map((preset) => {
+                    const isUi = activeUiPreset.id === preset.id;
+                    const isTerm = activeTermPreset.id === preset.id;
+                    const active = linkMode === 'unified' ? isUi : separateTarget === 'ui' ? isUi : isTerm;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        data-theme-card={preset.id}
+                        onClick={() =>
+                          void selectTheme(preset.id, linkMode === 'unified' ? 'both' : separateTarget)
+                        }
+                        title={preset.tagline}
+                        className={`flex flex-col gap-1.5 rounded-[6px] border p-2 text-left transition-colors ${
+                          active
+                            ? 'border-accent bg-accent-subtle'
+                            : isUi || isTerm
+                              ? 'border-border-default bg-elevated hover:bg-hover'
+                              : 'border-border-subtle bg-canvas hover:border-border-default hover:bg-hover'
+                        }`}
+                      >
+                        {/* Mini Chrome + Terminal Preview */}
+                        <div className="overflow-hidden rounded-[4px] border border-border-default">
+                          <div
+                            className="flex h-3 items-center gap-1 px-1.5"
+                            style={{ backgroundColor: preset.ui['--bg-surface'] }}
+                          >
+                            <span
+                              className="h-1.5 w-1.5 rounded-full"
+                              style={{ backgroundColor: preset.ui['--accent'] }}
+                            />
+                            <span
+                              className="h-1 w-6 rounded-full opacity-50"
+                              style={{ backgroundColor: preset.ui['--text-secondary'] }}
+                            />
+                          </div>
+                          <div
+                            className="flex h-6 items-center gap-1 px-1.5 font-mono text-[9px]"
+                            style={{
+                              backgroundColor: preset.terminal.background,
+                              color: preset.terminal.foreground
+                            }}
+                          >
+                            <span>$</span>
+                            <span style={{ color: preset.terminal.brightGreen ?? preset.terminal.green }}>
+                              up
+                            </span>
+                            <span style={{ color: preset.terminal.brightRed ?? preset.terminal.red }}>
+                              down
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="truncate text-[11px] font-medium text-fg-primary">
+                            {preset.label}
+                          </span>
+                          {(isUi || isTerm) && (
+                            <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-accent-subtle px-1 py-0.2 text-[9px] font-semibold text-accent-text">
+                              <Check className="h-2.5 w-2.5" />
+                              {isUi && isTerm ? 'Ativo' : isUi ? 'UI' : 'Term'}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center justify-between gap-1">
+                          <div className="flex flex-1 gap-0.5">
+                            {preset.swatches.map((hex, idx) => (
+                              <span
+                                key={idx}
+                                className="h-2 flex-1 rounded-[1px]"
+                                style={{ backgroundColor: hex }}
+                              />
+                            ))}
+                          </div>
+                          <span className="shrink-0 text-[9px] text-fg-muted">
+                            {preset.source === 'parksnm' ? 'ParksNM' : 'TermX'}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Density & Optional Accent Override */}
+              <div className="grid grid-cols-1 gap-3 border-t border-border-subtle pt-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1.5 block text-[11px] font-medium text-fg-secondary">
                     Densidade visual
@@ -137,8 +487,9 @@ export function CustomizerModal() {
                     ).map((opt) => (
                       <button
                         key={opt.id}
+                        type="button"
                         onClick={() => void updateSettings({ density: opt.id })}
-                        className={`rounded-[5px] border px-2 py-1.5 text-[12px] font-medium transition-colors ${
+                        className={`rounded-[5px] border px-2 py-1.5 text-[11px] font-medium transition-colors ${
                           settings.density === opt.id
                             ? 'border-accent bg-accent-subtle text-accent-text'
                             : 'border-border-default bg-canvas text-fg-secondary hover:bg-hover hover:text-fg-primary'
@@ -149,83 +500,45 @@ export function CustomizerModal() {
                     ))}
                   </div>
                 </div>
-              </div>
 
-              <div>
-                <label className="mb-1.5 block text-[11px] font-medium text-fg-secondary">
-                  Cor de destaque
-                </label>
-                <div className="flex flex-wrap items-center gap-2">
-                  {ACCENT_PRESETS.map((p) => (
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <label className="text-[11px] font-medium text-fg-secondary">
+                      Sobrescrever cor de destaque
+                    </label>
                     <button
-                      key={p.hex}
-                      onClick={() => setAccentColor(p.hex)}
-                      title={p.label}
-                      className={`flex items-center gap-1.5 rounded-[5px] border px-2 py-1 text-[11px] ${
-                        accentColor.toLowerCase() === p.hex.toLowerCase()
-                          ? 'border-accent bg-accent-subtle text-fg-primary'
-                          : 'border-border-default bg-canvas text-fg-secondary hover:bg-hover'
-                      }`}
+                      type="button"
+                      onClick={() => setAccentColor(DEFAULT_CUSTOM_ACCENT)}
+                      title="Voltar para a cor nativa do tema"
+                      className="inline-flex items-center gap-1 text-[10px] text-fg-muted hover:text-fg-primary"
                     >
-                      <span
-                        className="h-3 w-3 rounded-full border border-border-default"
+                      <RotateCcw className="h-2.5 w-2.5" />
+                      <span>Cor do tema</span>
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {ACCENT_PRESETS.map((p) => (
+                      <button
+                        key={p.hex}
+                        type="button"
+                        onClick={() => setAccentColor(p.hex)}
+                        title={p.label}
+                        className={`flex h-6 w-6 items-center justify-center rounded-[4px] border ${
+                          accentColor.toLowerCase() === p.hex.toLowerCase()
+                            ? 'border-fg-primary ring-1 ring-accent'
+                            : 'border-border-default'
+                        }`}
                         style={{ backgroundColor: p.hex }}
                       />
-                      <span>{p.label}</span>
-                    </button>
-                  ))}
-                  <input
-                    type="color"
-                    value={accentColor}
-                    onChange={(e) => setAccentColor(e.target.value)}
-                    aria-label="Escolher cor personalizada"
-                    className="h-7 w-10 cursor-pointer rounded border border-border-default bg-canvas p-0.5"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-[11px] font-medium text-fg-secondary">
-                  Esquema de cores do terminal
-                </label>
-                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                  <button
-                    onClick={() => void updateSettings({ terminalTheme: 'auto' })}
-                    className={`flex flex-col gap-1.5 rounded-[5px] border p-2 text-left transition-colors ${
-                      settings.terminalTheme === 'auto'
-                        ? 'border-accent bg-accent-subtle'
-                        : 'border-border-default bg-canvas hover:bg-hover'
-                    }`}
-                  >
-                    <span className="text-[11px] font-medium text-fg-primary">Automático (segue UI)</span>
-                    <div className="flex gap-1">
-                      <span className="h-2.5 flex-1 rounded-[2px] border border-border-subtle bg-canvas" />
-                      <span className="h-2.5 flex-1 rounded-[2px] border border-border-subtle bg-surface" />
-                      <span className="h-2.5 flex-1 rounded-[2px] bg-accent" />
-                    </div>
-                  </button>
-                  {TERMINAL_THEMES.map((preset) => (
-                    <button
-                      key={preset.id}
-                      onClick={() => void updateSettings({ terminalTheme: preset.id })}
-                      className={`flex flex-col gap-1.5 rounded-[5px] border p-2 text-left transition-colors ${
-                        settings.terminalTheme === preset.id
-                          ? 'border-accent bg-accent-subtle'
-                          : 'border-border-default bg-canvas hover:bg-hover'
-                      }`}
-                    >
-                      <span className="text-[11px] font-medium text-fg-primary">{preset.label}</span>
-                      <div className="flex gap-1">
-                        {preset.swatches.map((hex, idx) => (
-                          <span
-                            key={idx}
-                            className="h-2.5 flex-1 rounded-[2px] border border-border-subtle"
-                            style={{ backgroundColor: hex }}
-                          />
-                        ))}
-                      </div>
-                    </button>
-                  ))}
+                    ))}
+                    <input
+                      type="color"
+                      value={accentColor}
+                      onChange={(e) => setAccentColor(e.target.value)}
+                      aria-label="Escolher cor personalizada"
+                      className="h-6 w-8 cursor-pointer rounded border border-border-default bg-canvas p-0.5"
+                    />
+                  </div>
                 </div>
               </div>
             </>
@@ -340,7 +653,7 @@ export function CustomizerModal() {
                     className="surface-input"
                   >
                     <option value="syslog">Logs (Syslog)</option>
-                    <option value="network">Rede (IP/MAC/Interfaces)</option>
+                    <option value="network">Rede / ISP (OLT/Huawei/MK)</option>
                     <option value="unix">Unix (CLI/Paths)</option>
                     <option value="off">Desativado</option>
                   </select>

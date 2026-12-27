@@ -5,6 +5,7 @@ import {
   FolderOpen,
   Globe,
   Image as ImageIcon,
+  Minimize2,
   Monitor,
   Plus,
   Radar,
@@ -351,7 +352,9 @@ export function WorkspaceGrid() {
     setMultiExecPanes,
     broadcastMultiExecLine,
     detectedShells,
-    settings
+    settings,
+    focusMode,
+    toggleFocusMode
   } = useAppStore();
 
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -359,6 +362,7 @@ export function WorkspaceGrid() {
   const [multiExecInput, setMultiExecInput] = useState('');
 
   const paneCount = layoutMode === 'single' ? 1 : layoutMode === 'grid-4' ? 4 : 2;
+  const topRightPane = layoutMode === 'split-v' || layoutMode === 'grid-4' ? 1 : 0;
   const preferredShell = settings.defaultShell ?? detectedShells.find((s) => s.available)?.id ?? 'powershell';
 
   useEffect(() => {
@@ -455,14 +459,27 @@ export function WorkspaceGrid() {
             })}
           </div>
 
-          <button
-            onClick={() => openLocalShell(preferredShell, paneIndex)}
-            title="Novo shell local neste painel"
-            aria-label="Novo shell local neste painel"
-            className="mx-1.5 rounded p-1 text-fg-secondary hover:bg-hover hover:text-fg-primary"
-          >
-            <Plus className="h-3.5 w-3.5" />
-          </button>
+          <div className="flex shrink-0 items-center gap-1 pr-1.5">
+            <button
+              onClick={() => openLocalShell(preferredShell, paneIndex)}
+              title="Novo shell local neste painel"
+              aria-label="Novo shell local neste painel"
+              className="rounded p-1 text-fg-secondary hover:bg-hover hover:text-fg-primary"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+            {focusMode && paneIndex === topRightPane && (
+              <button
+                data-testid="exit-focus-btn"
+                onClick={toggleFocusMode}
+                title="Sair do modo foco (F11)"
+                className="flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-border-default bg-elevated px-2 text-[11px] font-medium text-fg-secondary transition-colors hover:bg-hover hover:text-fg-primary"
+              >
+                <Minimize2 className="h-3 w-3 shrink-0" />
+                <span>Sair do foco (F11)</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Content */}

@@ -13,6 +13,7 @@ import {
   Monitor,
   Moon,
   Network,
+  Palette,
   Plus,
   Puzzle,
   Radar,
@@ -238,6 +239,16 @@ export function TitleBar() {
         >
           <Radio className="h-3.5 w-3.5" />
           <span className="hidden xl:inline">MultiExec</span>
+        </button>
+
+        <button
+          onClick={() => setCustomizerModalOpen(true)}
+          title="Galeria de 65 temas (ParksNM & TermX)"
+          aria-label="Abrir galeria de temas"
+          data-testid="open-themes"
+          className="mr-0.5 flex h-7 w-7 items-center justify-center rounded-[4px] text-fg-secondary hover:bg-hover hover:text-fg-primary"
+        >
+          <Palette className="h-3.5 w-3.5" />
         </button>
 
         <button
