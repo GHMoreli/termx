@@ -57,13 +57,16 @@ const SCRYPT_PARAMS = { N: 16384, r: 8, p: 1 } as const;
 
 const DEFAULT_SETTINGS: AppSettings = {
   fontSize: 13,
-  fontFamily: '"Cascadia Code", "JetBrains Mono", Consolas, monospace',
+  fontFamily: '"CaskaydiaMono NF", "Cascadia Code", "JetBrains Mono", Consolas, monospace',
   scrollback: 10000,
   defaultSyntaxHighlight: true,
   defaultSyntaxProfile: 'universal',
   syntaxUniversalMigrated: true,
   customSyntaxRules: [],
   disabledSyntaxCategories: [],
+  autoDetectProfile: true,
+  autoThemeByDevice: true,
+  vendorThemes: {},
   autoLockMinutes: 30,
   uiTheme: 'dark',
   uiThemeId: 'termx-dark',

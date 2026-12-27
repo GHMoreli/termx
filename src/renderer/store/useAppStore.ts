@@ -6,6 +6,7 @@ import type {
   CustomProfileConfig,
   DaemonStatus,
   DetectedShell,
+  DetectedVendor,
   LayoutMode,
   LocalShellType,
   MacroConfig,
@@ -23,6 +24,7 @@ import type {
   VaultStatus,
   X11Status
 } from '../../shared/types';
+import { detectVendorFromSession, VENDOR_META } from '../utils/cli-detector';
 import { MacroRecorder, replayMacroSteps } from '../utils/macro-engine';
 import { parseQuickConnect } from '../utils/quick-connect';
 import {
@@ -49,6 +51,8 @@ export interface TerminalTab extends BaseTab {
   session?: SessionConfig;
   syntaxHighlight: boolean;
   syntaxProfile: SyntaxProfile;
+  detectedVendor?: DetectedVendor;
+  manualSyntaxOverride?: boolean;
   status: 'connecting' | 'connected' | 'closed' | 'error';
   errorMessage?: string;
 }
@@ -219,6 +223,7 @@ interface AppState {
   reconnectTab: (tabId: string) => Promise<void>;
   closeOtherTabs: (tabId: string) => Promise<void>;
   setTabSyntaxProfile: (tabId: string, profile: SyntaxProfile) => void;
+  setTabDetectedVendor: (tabId: string, vendor: DetectedVendor) => void;
   toggleTabSyntaxHighlight: (tabId: string) => void;
   sendTerminalInput: (sourceTabId: string, data: string, allowMultiExec?: boolean) => void;
 
@@ -338,6 +343,14 @@ export const useAppStore = create<AppState>((set, get) => {
 
     if (session.protocol === 'mosh') {
       const id = uuidv4();
+      const detectedVendor = detectVendorFromSession(session);
+      const autoProfile =
+        state.settings.autoDetectProfile !== false &&
+        detectedVendor &&
+        session.syntaxHighlight !== false &&
+        (!session.syntaxProfile || session.syntaxProfile === 'universal')
+          ? VENDOR_META[detectedVendor].syntaxProfile
+          : session.syntaxProfile ?? state.settings.defaultSyntaxProfile;
       const tab: TerminalTab = {
         id,
         kind: 'terminal',
@@ -348,7 +361,8 @@ export const useAppStore = create<AppState>((set, get) => {
         sessionId: session.id,
         session,
         syntaxHighlight: session.syntaxHighlight,
-        syntaxProfile: session.syntaxProfile ?? state.settings.defaultSyntaxProfile,
+        syntaxProfile: autoProfile,
+        detectedVendor,
         status: 'connected'
       };
       pushTab(tab);
@@ -364,6 +378,14 @@ export const useAppStore = create<AppState>((set, get) => {
 
     if ((session.protocol === 'ssh' || session.protocol === 'scp') && session.sshBackend === 'openssh') {
       const id = uuidv4();
+      const detectedVendor = detectVendorFromSession(session);
+      const autoProfile =
+        state.settings.autoDetectProfile !== false &&
+        detectedVendor &&
+        session.syntaxHighlight !== false &&
+        (!session.syntaxProfile || session.syntaxProfile === 'universal')
+          ? VENDOR_META[detectedVendor].syntaxProfile
+          : session.syntaxProfile ?? state.settings.defaultSyntaxProfile;
       const tab: TerminalTab = {
         id,
         kind: 'terminal',
@@ -374,7 +396,8 @@ export const useAppStore = create<AppState>((set, get) => {
         sessionId: session.id,
         session,
         syntaxHighlight: session.syntaxHighlight,
-        syntaxProfile: session.syntaxProfile ?? state.settings.defaultSyntaxProfile,
+        syntaxProfile: autoProfile,
+        detectedVendor,
         status: 'connected'
       };
       pushTab(tab);
@@ -412,6 +435,14 @@ export const useAppStore = create<AppState>((set, get) => {
     const id = uuidv4();
     const protocol = session.protocol as TerminalProtocol;
     const isSshLike = protocol === 'ssh' || protocol === 'scp';
+    const detectedVendor = detectVendorFromSession(session);
+    const autoProfile =
+      state.settings.autoDetectProfile !== false &&
+      detectedVendor &&
+      session.syntaxHighlight !== false &&
+      (!session.syntaxProfile || session.syntaxProfile === 'universal')
+        ? VENDOR_META[detectedVendor].syntaxProfile
+        : session.syntaxProfile ?? state.settings.defaultSyntaxProfile;
     const tab: TerminalTab = {
       id,
       kind: 'terminal',
@@ -422,7 +453,8 @@ export const useAppStore = create<AppState>((set, get) => {
       sessionId: session.id,
       session,
       syntaxHighlight: session.syntaxHighlight,
-      syntaxProfile: session.syntaxProfile ?? state.settings.defaultSyntaxProfile,
+      syntaxProfile: autoProfile,
+      detectedVendor,
       status: 'connecting'
     };
 
@@ -476,12 +508,15 @@ export const useAppStore = create<AppState>((set, get) => {
     detectedShells: [],
     settings: {
       fontSize: 13,
-      fontFamily: '"Cascadia Code", "JetBrains Mono", Consolas, monospace',
+      fontFamily: '"CaskaydiaMono NF", "Cascadia Code", "JetBrains Mono", Consolas, monospace',
       scrollback: 10000,
       defaultSyntaxHighlight: true,
       defaultSyntaxProfile: 'universal',
       customSyntaxRules: [],
       disabledSyntaxCategories: [],
+      autoDetectProfile: true,
+      autoThemeByDevice: true,
+      vendorThemes: {},
       autoLockMinutes: 30,
       uiTheme: 'dark',
       uiThemeId: 'termx-dark',
@@ -827,6 +862,7 @@ export const useAppStore = create<AppState>((set, get) => {
       const targetPane = paneIndex ?? state.activePane;
       const id = uuidv4();
       const shellLabel = state.detectedShells.find((s) => s.id === shellType)?.label || shellType;
+      const detectedVendor: DetectedVendor = shellType === 'wsl' || shellType === 'bash' ? 'linux' : 'windows';
       pushTab({
         id,
         kind: 'terminal',
@@ -837,6 +873,7 @@ export const useAppStore = create<AppState>((set, get) => {
         shellType,
         syntaxHighlight: state.settings.defaultSyntaxHighlight,
         syntaxProfile: state.settings.defaultSyntaxHighlight ? state.settings.defaultSyntaxProfile : 'off',
+        detectedVendor,
         status: 'connected'
       });
       void window.termx.spawnPty(id, shellType, cwd, 100, 30);
@@ -1153,9 +1190,28 @@ export const useAppStore = create<AppState>((set, get) => {
       set((s) => ({
         tabs: s.tabs.map((t) =>
           t.id === tabId && t.kind === 'terminal'
-            ? { ...t, syntaxProfile: profile, syntaxHighlight: profile !== 'off' }
+            ? { ...t, syntaxProfile: profile, syntaxHighlight: profile !== 'off', manualSyntaxOverride: true }
             : t
         )
+      })),
+
+    setTabDetectedVendor: (tabId, vendor) =>
+      set((s) => ({
+        tabs: s.tabs.map((t) => {
+          if (t.id !== tabId || t.kind !== 'terminal') return t;
+          const shouldUpdateProfile =
+            s.settings.autoDetectProfile !== false && !t.manualSyntaxOverride && t.syntaxProfile !== 'off';
+          return {
+            ...t,
+            detectedVendor: vendor,
+            ...(shouldUpdateProfile
+              ? {
+                  syntaxProfile: VENDOR_META[vendor].syntaxProfile,
+                  syntaxHighlight: VENDOR_META[vendor].syntaxProfile !== 'off'
+                }
+              : {})
+          };
+        })
       })),
 
     toggleTabSyntaxHighlight: (tabId) =>

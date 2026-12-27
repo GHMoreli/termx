@@ -21,6 +21,16 @@ export type SshBackend = 'builtin' | 'openssh';
 
 export type SyntaxProfile = 'universal' | 'network' | 'mikrotik' | 'syslog' | 'unix' | 'off';
 
+export type DetectedVendor =
+  | 'huawei'
+  | 'mikrotik'
+  | 'datacom'
+  | 'olt'
+  | 'cisco'
+  | 'juniper'
+  | 'linux'
+  | 'windows';
+
 export type SyntaxCategoryId =
   | 'critical'
   | 'success'
@@ -254,6 +264,9 @@ export interface AppSettings {
   syntaxUniversalMigrated?: boolean;
   customSyntaxRules?: CustomSyntaxRule[];
   disabledSyntaxCategories?: SyntaxCategoryId[];
+  autoDetectProfile?: boolean;
+  autoThemeByDevice?: boolean;
+  vendorThemes?: Partial<Record<DetectedVendor, string>>;
   autoLockMinutes: number;
   autoMigrationDone?: boolean;
   uiTheme: UiThemeMode;

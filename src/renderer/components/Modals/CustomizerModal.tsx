@@ -18,12 +18,14 @@ import { v4 as uuidv4 } from 'uuid';
 import type {
   CursorStyle,
   CustomSyntaxRule,
+  DetectedVendor,
   LocalShellType,
   SyntaxCategoryId,
   SyntaxProfile,
   UiDensity
 } from '../../../shared/types';
 import { useAppStore } from '../../store/useAppStore';
+import { VENDOR_META, VENDOR_ORDER } from '../../utils/cli-detector';
 import {
   buildThemeSyntaxPalette,
   SYNTAX_CATEGORY_META,
@@ -45,6 +47,7 @@ import {
 type SettingsTab = 'appearance' | 'terminal' | 'x11' | 'profile';
 
 const FONT_PRESETS = [
+  '"CaskaydiaMono NF", "Cascadia Code", "JetBrains Mono", Consolas, monospace',
   '"Cascadia Code", "JetBrains Mono", Consolas, monospace',
   '"JetBrains Mono", Consolas, monospace',
   '"Fira Code", Consolas, monospace',
@@ -733,6 +736,77 @@ export function CustomizerModal() {
                   />
                   <span>Colar com botão direito</span>
                 </label>
+              </div>
+
+              {/* Automatic CLI & Vendor Theme Detection */}
+              <div className="space-y-2.5 rounded-[6px] border border-border-subtle bg-canvas p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[12px] font-semibold text-fg-primary">
+                      Detecção Automática (CLI e Perfil)
+                    </div>
+                    <div className="text-[11px] text-fg-muted">
+                      Identifica o equipamento no banner/prompt e aplica filtro de cor e tema automaticamente.
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-4 text-[11px] text-fg-secondary">
+                  <label className="flex cursor-pointer items-center gap-2">
+                    <input
+                      data-testid="toggle-auto-detect"
+                      type="checkbox"
+                      checked={settings.autoDetectProfile !== false}
+                      onChange={(e) => void updateSettings({ autoDetectProfile: e.target.checked })}
+                      className="accent-accent"
+                    />
+                    <span>Detectar fabricante/perfil automaticamente</span>
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-2">
+                    <input
+                      data-testid="toggle-auto-vendor-theme"
+                      type="checkbox"
+                      checked={settings.autoThemeByDevice !== false}
+                      onChange={(e) => void updateSettings({ autoThemeByDevice: e.target.checked })}
+                      className="accent-accent"
+                    />
+                    <span>Aplicar tema por fabricante automaticamente</span>
+                  </label>
+                </div>
+
+                {settings.autoThemeByDevice !== false && (
+                  <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
+                    {VENDOR_ORDER.map((v: DetectedVendor) => {
+                      const vm = VENDOR_META[v];
+                      const currentVal = settings.vendorThemes?.[v] ?? vm.defaultThemeId;
+                      return (
+                        <div key={v} className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${vm.badgeClass}`}>
+                            {vm.label}
+                          </span>
+                          <select
+                            value={currentVal}
+                            onChange={(e) =>
+                              void updateSettings({
+                                vendorThemes: {
+                                  ...(settings.vendorThemes ?? {}),
+                                  [v]: e.target.value
+                                }
+                              })
+                            }
+                            className="surface-input w-40 py-0.5 text-[11px]"
+                          >
+                            <option value="auto">Seguir tema padrão</option>
+                            {APP_THEMES.map((t) => (
+                              <option key={t.id} value={t.id}>
+                                {t.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Theme-Coherent Color Dictionary */}

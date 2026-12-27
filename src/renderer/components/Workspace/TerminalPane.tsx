@@ -17,9 +17,16 @@ import {
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
+import { Unicode11Addon } from '@xterm/addon-unicode11';
+import { WebglAddon } from '@xterm/addon-webgl';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import type { RemoteMetrics } from '../../../shared/types';
 import { useAppStore, type TerminalTab } from '../../store/useAppStore';
+import {
+  detectVendorFromCliText,
+  resolveTabTerminalThemeId,
+  VENDOR_META
+} from '../../utils/cli-detector';
 import {
   DEVICE_TYPE_META,
   ENV_META,
@@ -54,6 +61,7 @@ export function TerminalPane({ tab, isActive }: Props) {
   const reconnectTab = useAppStore((s) => s.reconnectTab);
   const openConnectAsPrompt = useAppStore((s) => s.openConnectAsPrompt);
   const setTabSyntaxProfile = useAppStore((s) => s.setTabSyntaxProfile);
+  const setTabDetectedVendor = useAppStore((s) => s.setTabDetectedVendor);
   const metrics = useAppStore((s) => s.metricsByConnection[tab.id]);
   const metricsHistory = useAppStore((s) => s.metricsHistoryByConnection[tab.id]) ?? EMPTY_METRICS_HISTORY;
   const updateSettings = useAppStore((s) => s.updateSettings);
@@ -87,9 +95,14 @@ export function TerminalPane({ tab, isActive }: Props) {
 
   const profileRef = useRef(tab.syntaxProfile);
   profileRef.current = tab.syntaxProfile;
-  const activeTermTheme = resolveTerminalTheme(settings.terminalTheme, resolvedUiTheme, settings.uiThemeId);
+  const effectiveTermThemeId = resolveTabTerminalThemeId(settings, tab.detectedVendor);
+  const activeTermTheme = resolveTerminalTheme(effectiveTermThemeId, resolvedUiTheme, settings.uiThemeId);
   const termThemeRef = useRef(activeTermTheme);
   termThemeRef.current = activeTermTheme;
+  const detectedVendorRef = useRef(tab.detectedVendor);
+  detectedVendorRef.current = tab.detectedVendor;
+  const autoDetectRef = useRef(settings.autoDetectProfile !== false);
+  autoDetectRef.current = settings.autoDetectProfile !== false;
   const customRulesRef = useRef(settings.customSyntaxRules);
   customRulesRef.current = settings.customSyntaxRules;
   const disabledCategoriesRef = useRef(settings.disabledSyntaxCategories);
@@ -107,22 +120,43 @@ export function TerminalPane({ tab, isActive }: Props) {
     if (!el) return;
 
     const term = new Terminal({
+      allowProposedApi: true,
       cursorBlink: settings.cursorBlink,
       cursorStyle: settings.cursorStyle,
       fontSize: settings.fontSize,
       fontFamily: settings.fontFamily,
       scrollback: settings.scrollback,
-      theme: resolveTerminalTheme(settings.terminalTheme, resolvedUiTheme, settings.uiThemeId)
+      theme: activeTermTheme
     });
 
     const fitAddon = new FitAddon();
     const searchAddon = new SearchAddon();
     const webLinksAddon = new WebLinksAddon();
+    const unicode11Addon = new Unicode11Addon();
 
     term.loadAddon(fitAddon);
     term.loadAddon(searchAddon);
     term.loadAddon(webLinksAddon);
+    term.loadAddon(unicode11Addon);
+    term.unicode.activeVersion = '11';
     term.open(el);
+
+    let webglAddon: WebglAddon | null = null;
+    try {
+      webglAddon = new WebglAddon();
+      webglAddon.onContextLoss(() => {
+        try {
+          webglAddon?.dispose();
+        } catch {
+          // Fallback silently to DOM renderer on WebGL context loss
+        }
+        webglAddon = null;
+      });
+      term.loadAddon(webglAddon);
+    } catch {
+      // Headless or unsupported GPU: fall back cleanly to DOM renderer
+      webglAddon = null;
+    }
 
     terminalRef.current = term;
     fitAddonRef.current = fitAddon;
@@ -213,6 +247,13 @@ export function TerminalPane({ tab, isActive }: Props) {
           notifyTerminalCwd(tab.id, decodeURIComponent(oscMatch[1]));
         }
       }
+      if (autoDetectRef.current) {
+        const detected = detectVendorFromCliText(payload.data);
+        if (detected && detected !== detectedVendorRef.current) {
+          detectedVendorRef.current = detected;
+          setTabDetectedVendor(tab.id, detected);
+        }
+      }
       if (tailTimerRef.current) {
         clearTimeout(tailTimerRef.current);
         tailTimerRef.current = null;
@@ -281,6 +322,11 @@ export function TerminalPane({ tab, isActive }: Props) {
       tailFragRef.current = '';
       unsubOutput();
       unsubExit();
+      try {
+        webglAddon?.dispose();
+      } catch {
+        // Ignore dispose errors
+      }
       term.dispose();
       terminalRef.current = null;
     };
@@ -295,18 +341,29 @@ export function TerminalPane({ tab, isActive }: Props) {
     const term = terminalRef.current;
     if (!term || !rawBufferRef.current) return;
     if (term.buffer.active.type !== 'normal') return;
-    term.reset();
-    term.write(
-      highlightTerminalOutput(rawBufferRef.current, tab.syntaxProfile, {
-        theme: resolveTerminalTheme(settings.terminalTheme, resolvedUiTheme, settings.uiThemeId),
-        customRules: settings.customSyntaxRules,
-        disabledCategories: settings.disabledSyntaxCategories
-      })
-    );
+    const nextTheme = resolveTerminalTheme(effectiveTermThemeId, resolvedUiTheme, settings.uiThemeId);
+    const highlighted = highlightTerminalOutput(rawBufferRef.current, tab.syntaxProfile, {
+      theme: nextTheme,
+      customRules: settings.customSyntaxRules,
+      disabledCategories: settings.disabledSyntaxCategories
+    });
+    // Use VT erase sequences instead of term.reset() so @xterm/addon-webgl never
+    // reads undefined lines during a queued RenderDebouncer frame.
+    term.write(`\x1b[2J\x1b[3J\x1b[H${highlighted}`, () => {
+      try {
+        term.refresh(0, Math.max(0, term.rows - 1));
+      } catch {
+        // Ignore refresh if disposed mid-frame
+      }
+    });
   }, [
     tab.syntaxProfile,
+    tab.detectedVendor,
+    effectiveTermThemeId,
     settings.terminalTheme,
     settings.uiThemeId,
+    settings.autoThemeByDevice,
+    settings.vendorThemes,
     resolvedUiTheme,
     settings.customSyntaxRules,
     settings.disabledSyntaxCategories
@@ -321,7 +378,7 @@ export function TerminalPane({ tab, isActive }: Props) {
     term.options.scrollback = settings.scrollback;
     term.options.cursorStyle = settings.cursorStyle;
     term.options.cursorBlink = settings.cursorBlink;
-    term.options.theme = resolveTerminalTheme(settings.terminalTheme, resolvedUiTheme, settings.uiThemeId);
+    term.options.theme = resolveTerminalTheme(effectiveTermThemeId, resolvedUiTheme, settings.uiThemeId);
     requestAnimationFrame(() => {
       try {
         fitAddonRef.current?.fit();
@@ -335,8 +392,11 @@ export function TerminalPane({ tab, isActive }: Props) {
     settings.scrollback,
     settings.cursorStyle,
     settings.cursorBlink,
+    effectiveTermThemeId,
     settings.terminalTheme,
     settings.uiThemeId,
+    settings.autoThemeByDevice,
+    settings.vendorThemes,
     resolvedUiTheme
   ]);
 
@@ -382,7 +442,7 @@ export function TerminalPane({ tab, isActive }: Props) {
     else searchAddonRef.current?.findNext(query, opts);
   };
 
-  const termTheme = resolveTerminalTheme(settings.terminalTheme, resolvedUiTheme, settings.uiThemeId);
+  const termTheme = activeTermTheme;
   const endpointLabel = tab.session?.host
     ? `${tab.session.username ? `${tab.session.username}@` : ''}${tab.session.host}:${tab.session.port ?? ''}`
     : tab.session?.serialPort
@@ -487,6 +547,16 @@ export function TerminalPane({ tab, isActive }: Props) {
                 </div>
               )}
             </div>
+          )}
+
+          {tab.detectedVendor && (
+            <span
+              data-testid="terminal-vendor-badge"
+              title={`Perfil detectado automaticamente: ${VENDOR_META[tab.detectedVendor].label}`}
+              className={`mr-0.5 hidden h-5 items-center rounded px-1.5 text-[10px] font-medium whitespace-nowrap sm:inline-flex ${VENDOR_META[tab.detectedVendor].badgeClass}`}
+            >
+              Auto · {VENDOR_META[tab.detectedVendor].shortLabel}
+            </span>
           )}
 
           <button

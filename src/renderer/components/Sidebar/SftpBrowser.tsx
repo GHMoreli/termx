@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import type { SftpEntry } from '../../../shared/types';
 import { useAppStore, type TerminalTab } from '../../store/useAppStore';
+import { VENDOR_META } from '../../utils/cli-detector';
 
 const EXISTS_PREFIX = 'SFTP_TARGET_EXISTS:';
 const DISCONNECTED_MSG = 'Conexão SSH não está ativa';
@@ -80,6 +81,7 @@ export function SftpBrowser() {
     sftpTransfers,
     followTerminalCwd,
     setFollowTerminalCwd,
+    setSidebarView,
     terminalCwdSignal,
     addToast
   } = useAppStore();
@@ -110,6 +112,7 @@ export function SftpBrowser() {
   const [entries, setEntries] = useState<SftpEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [unsupportedIds, setUnsupportedIds] = useState<Record<string, boolean>>({});
   const [dragOver, setDragOver] = useState(false);
   const [inlineAction, setInlineAction] = useState<InlineAction>(null);
   const [inlineValue, setInlineValue] = useState('');
@@ -141,6 +144,12 @@ export function SftpBrowser() {
         setLoadError(null);
         return;
       }
+      if (/SFTP indisponível|sem subsistema|Tempo esgotado/i.test(msg)) {
+        setUnsupportedIds((prev) => ({ ...prev, [connId]: true }));
+        setEntries([]);
+        setLoadError(null);
+        return;
+      }
       setLoadError(msg);
       addToast('error', msg);
     } finally {
@@ -149,8 +158,16 @@ export function SftpBrowser() {
   };
 
   useEffect(() => {
-    if (activeSsh) void loadDir(activeSsh.id, '.');
-    else {
+    if (activeSsh) {
+      if (
+        unsupportedIds[activeSsh.id] &&
+        activeSsh.detectedVendor &&
+        VENDOR_META[activeSsh.detectedVendor].isNetworkAppliance
+      ) {
+        return;
+      }
+      void loadDir(activeSsh.id, '.');
+    } else {
       setEntries([]);
       setLoadError(null);
     }
@@ -482,7 +499,39 @@ export function SftpBrowser() {
           <div className="p-4 text-center text-[11px] text-fg-muted">Carregando diretório...</div>
         )}
 
-        {loadError && (
+        {unsupportedIds[activeSsh.id] && (
+          <div className="m-2 space-y-2.5 rounded-[6px] border border-border-default bg-canvas p-3 text-[11px] text-fg-secondary">
+            <div className="font-medium text-fg-primary">
+              Equipamento CLI sem subsistema SFTP/POSIX
+            </div>
+            <p className="text-fg-muted">
+              A sessão de terminal continua ativa normalmente. Switches, roteadores e OLTs não expõem sistema de arquivos POSIX.
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                onClick={() => setSidebarView('sessions')}
+                className="btn-primary py-1 text-[10px]"
+              >
+                Voltar para Sessões
+              </button>
+              <button
+                onClick={() => {
+                  setUnsupportedIds((prev) => {
+                    const next = { ...prev };
+                    delete next[activeSsh.id];
+                    return next;
+                  });
+                  void loadDir(activeSsh.id, '.');
+                }}
+                className="btn-secondary py-1 text-[10px]"
+              >
+                Tentar novamente
+              </button>
+            </div>
+          </div>
+        )}
+
+        {loadError && !unsupportedIds[activeSsh.id] && (
           <div className="m-2 space-y-2 rounded-[5px] border border-danger-border bg-danger-bg p-2.5 text-[11px] text-danger-text">
             <div>{loadError}</div>
             <button
