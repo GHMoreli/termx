@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { Server as SshServer, utils as sshUtils } from 'ssh2';
 import { describe, expect, it } from 'vitest';
+import { MonitorService } from '../src/main/services/monitor-service';
 import { formatSftpError, SFTP_TARGET_EXISTS_PREFIX, SftpManager } from '../src/main/services/sftp-manager';
 import { SshManager } from '../src/main/services/ssh-manager';
 import { TunnelManager } from '../src/main/services/tunnel-manager';
@@ -499,4 +500,55 @@ describe('SFTP full CRUD + rename collision/overwrite + SSH auth modes + Tunnels
       rmSync(tmpRoot, { recursive: true, force: true });
     }
   });
+
+  it('throws clean disconnected error in SftpManager.listDir and auto-stops MonitorService on non-Linux hosts', async () => {
+    const tmpRoot = mkdtempSync(join(tmpdir(), 'termx-sftp-guard-'));
+    try {
+      const vault = new VaultStore(tmpRoot, false, createMockDpapi(true));
+      const ssh = new SshManager(vault, () => null);
+      const sftp = new SftpManager(ssh, () => null);
+
+      await expect(sftp.listDir('not-connected-id', '.')).rejects.toThrow('Conexão SSH não está ativa');
+
+      // Mock SshManager client whose exec returns non-Linux CLI output
+      let execCalls = 0;
+      const fakeSsh = {
+        onDisconnect: () => {},
+        getClient: () => ({
+          exec: (_cmd: string, cb: (err: Error | undefined, stream: unknown) => void) => {
+            execCalls++;
+            const handlers: Record<string, Array<(arg?: Buffer) => void>> = {};
+            const stream = {
+              on: (ev: string, fn: (arg?: Buffer) => void) => {
+                (handlers[ev] ??= []).push(fn);
+                return stream;
+              },
+              once: (ev: string, fn: (arg?: Buffer) => void) => {
+                (handlers[ev] ??= []).push(fn);
+                return stream;
+              }
+            };
+            cb(undefined, stream);
+            queueMicrotask(() => {
+              handlers.data?.forEach((fn) => fn(Buffer.from('bad command name echo')));
+              handlers.close?.forEach((fn) => fn());
+            });
+          }
+        })
+      } as unknown as SshManager;
+
+      const monitor = new MonitorService(fakeSsh, () => null);
+      monitor.start('mk-router-1');
+      // Wait for initial poll + 1 interval poll (~2.7s) -> must auto-stop at failedPolls >= 2
+      await new Promise((r) => setTimeout(r, 2900));
+      const callsAfterAutoStop = execCalls;
+      expect(callsAfterAutoStop).toBe(2);
+      // Confirm no more polls run
+      await new Promise((r) => setTimeout(r, 2700));
+      expect(execCalls).toBe(2);
+      monitor.stopAll();
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  }, 10000);
 });

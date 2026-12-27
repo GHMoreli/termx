@@ -170,12 +170,34 @@ export class SftpManager {
   }
 
   async listDir(connectionId: string, remotePath = '.'): Promise<{ path: string; entries: SftpEntry[] }> {
+    if (!this.ssh.getClient(connectionId)) {
+      throw new Error('Conexão SSH não está ativa');
+    }
     const sftp = await this.getSftp(connectionId);
-    const resolvedPath = await this.resolvePath(connectionId, remotePath);
+    let resolvedPath: string;
+    try {
+      resolvedPath = await this.resolvePath(connectionId, remotePath);
+    } catch (err) {
+      if (!this.ssh.getClient(connectionId)) {
+        throw new Error('Conexão SSH não está ativa');
+      }
+      if (!sftp) {
+        throw new Error('SFTP indisponível neste dispositivo (sem subsistema SFTP/POSIX)');
+      }
+      throw formatSftpError(err, 'acessar diretório', remotePath);
+    }
 
     if (!sftp) {
       // SCP / POSIX shell fallback
-      const out = await this.execShell(connectionId, `LC_ALL=C ls -la ${shQuote(resolvedPath)}`);
+      let out: Buffer;
+      try {
+        out = await this.execShell(connectionId, `LC_ALL=C ls -la ${shQuote(resolvedPath)}`);
+      } catch {
+        if (!this.ssh.getClient(connectionId)) {
+          throw new Error('Conexão SSH não está ativa');
+        }
+        throw new Error('SFTP indisponível neste dispositivo (sem subsistema SFTP/POSIX)');
+      }
       const lines = out.toString('utf8').split(/\r?\n/);
       const entries: SftpEntry[] = [];
       for (const line of lines) {

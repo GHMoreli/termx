@@ -455,7 +455,10 @@ export const useAppStore = create<AppState>((set, get) => {
           flowControl: session.serialFlowControl
         });
       }
-      get().setSshStatus(id, 'connected');
+      const curTab = get().tabs.find((t) => t.id === id);
+      if (curTab && curTab.kind === 'terminal' && curTab.status === 'connecting') {
+        get().setSshStatus(id, 'connected');
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       get().setSshStatus(id, 'error', msg);

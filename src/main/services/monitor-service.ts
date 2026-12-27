@@ -11,6 +11,7 @@ interface MonitorSessionState {
   prevTxBytes?: number;
   prevTime?: number;
   inFlight: boolean;
+  failedPolls: number;
 }
 
 const PROBE_CMD =
@@ -37,6 +38,7 @@ export class MonitorService {
 
     const state: MonitorSessionState = {
       inFlight: false,
+      failedPolls: 0,
       timer: setInterval(() => {
         void this.poll(connectionId, state);
       }, 2500)
@@ -83,13 +85,22 @@ export class MonitorService {
 
       const metrics = this.parseOutput(connectionId, output, state);
       if (metrics) {
+        state.failedPolls = 0;
         const win = this.getWindow();
         if (win && !win.isDestroyed()) {
           win.webContents.send(IPC.MONITOR_METRICS, metrics);
         }
+      } else {
+        state.failedPolls++;
+        if (state.failedPolls >= 2) {
+          this.stop(connectionId);
+        }
       }
     } catch {
-      // Non-Linux hosts or transient exec rejection: silently ignore
+      state.failedPolls++;
+      if (state.failedPolls >= 2) {
+        this.stop(connectionId);
+      }
     } finally {
       state.inFlight = false;
     }

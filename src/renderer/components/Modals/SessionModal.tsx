@@ -311,6 +311,8 @@ function SessionModalForm() {
                       setDeviceType(next);
                       if (!e && next && DEVICE_TYPE_META[next].isNetworkEquipment) {
                         setSyntaxProfile('network');
+                        setAutoOpenSftp(false);
+                        setEnableMonitor(false);
                       }
                     }}
                     className={`inline-flex items-center gap-1.5 rounded-[4px] border px-2 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${

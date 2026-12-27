@@ -23,6 +23,13 @@ import type { SftpEntry } from '../../../shared/types';
 import { useAppStore, type TerminalTab } from '../../store/useAppStore';
 
 const EXISTS_PREFIX = 'SFTP_TARGET_EXISTS:';
+const DISCONNECTED_MSG = 'Conexão SSH não está ativa';
+
+function cleanIpcError(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  const stripped = raw.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/i, '').trim();
+  return stripped || fallback;
+}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -81,6 +88,14 @@ export function SftpBrowser() {
     (t): t is TerminalTab =>
       t.kind === 'terminal' &&
       (t.protocol === 'ssh' || t.protocol === 'scp') &&
+      !t.usesPty &&
+      t.status === 'connected'
+  );
+  const hasOpenSshPtyTab = tabs.some(
+    (t) =>
+      t.kind === 'terminal' &&
+      (t.protocol === 'ssh' || t.protocol === 'scp') &&
+      t.usesPty &&
       t.status === 'connected'
   );
 
@@ -102,6 +117,10 @@ export function SftpBrowser() {
   const [confirmDeletePath, setConfirmDeletePath] = useState<string | null>(null);
 
   const loadDir = async (connId: string, path: string) => {
+    const liveTab = useAppStore.getState().tabs.find((t) => t.id === connId);
+    if (!liveTab || liveTab.kind !== 'terminal' || liveTab.usesPty || liveTab.status !== 'connected') {
+      return;
+    }
     setLoading(true);
     setLoadError(null);
     try {
@@ -109,7 +128,19 @@ export function SftpBrowser() {
       setCurrentPath(res.path);
       setEntries(res.entries);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Erro ao listar diretório';
+      const msg = cleanIpcError(err, 'Erro ao listar diretório');
+      const tabAfter = useAppStore.getState().tabs.find((t) => t.id === connId);
+      if (!tabAfter || tabAfter.kind !== 'terminal' || tabAfter.status !== 'connected') {
+        setEntries([]);
+        setLoadError(null);
+        return;
+      }
+      if (msg.includes(DISCONNECTED_MSG)) {
+        useAppStore.getState().setSshStatus(connId, 'closed');
+        setEntries([]);
+        setLoadError(null);
+        return;
+      }
       setLoadError(msg);
       addToast('error', msg);
     } finally {
@@ -136,6 +167,10 @@ export function SftpBrowser() {
       return;
     }
     const timer = setTimeout(() => {
+      const liveTab = useAppStore.getState().tabs.find((t) => t.id === activeSsh.id);
+      if (!liveTab || liveTab.kind !== 'terminal' || liveTab.usesPty || liveTab.status !== 'connected') {
+        return;
+      }
       void window.termx
         .sftpGetCwd(activeSsh.id)
         .then((cwd) => {
@@ -151,7 +186,9 @@ export function SftpBrowser() {
   if (!activeSsh) {
     return (
       <div className="flex h-full items-center justify-center p-5 text-center text-[12px] text-fg-muted">
-        Conecte-se via SSH ou SCP para navegar e editar arquivos remotos.
+        {hasOpenSshPtyTab
+          ? 'A sessão ativa usa OpenSSH nativo (PTY). Para navegar via SFTP integrado, use o backend SSH Integrado.'
+          : 'Conecte-se via SSH ou SCP para navegar e editar arquivos remotos.'}
       </div>
     );
   }
@@ -199,7 +236,7 @@ export function SftpBrowser() {
       setInlineValue('');
       await loadDir(activeSsh.id, currentPath);
     } catch (err) {
-      addToast('error', err instanceof Error ? err.message : 'Operação falhou');
+      addToast('error', cleanIpcError(err, 'Operação falhou'));
     }
   };
 
@@ -216,7 +253,7 @@ export function SftpBrowser() {
       setOverwriteConfirm(null);
       await loadDir(activeSsh.id, currentPath);
     } catch (err) {
-      addToast('error', err instanceof Error ? err.message : 'Falha ao sobrescrever destino');
+      addToast('error', cleanIpcError(err, 'Falha ao sobrescrever destino'));
       setOverwriteConfirm(null);
     }
   };
@@ -241,7 +278,7 @@ export function SftpBrowser() {
       try {
         await window.termx.sftpUpload(activeSsh.id, localPath, joinPath(file.name));
       } catch (err) {
-        addToast('error', `Falha no envio de ${file.name}: ${err instanceof Error ? err.message : ''}`);
+        addToast('error', `Falha no envio de ${file.name}: ${cleanIpcError(err, 'erro')}`);
       }
     }
     await loadDir(activeSsh.id, currentPath);
@@ -489,7 +526,7 @@ export function SftpBrowser() {
                         setConfirmDeletePath(null);
                         await loadDir(activeSsh.id, currentPath);
                       } catch (err) {
-                        addToast('error', err instanceof Error ? err.message : 'Erro ao excluir');
+                        addToast('error', cleanIpcError(err, 'Erro ao excluir'));
                       }
                     }}
                     className="rounded bg-danger-bg px-1.5 py-0.5 text-[10px] font-medium text-danger-text"

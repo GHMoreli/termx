@@ -42,6 +42,7 @@ flowchart LR
   - Detecta colisão via `stat(newPath)` e retorna `SFTP_TARGET_EXISTS:` para confirmação inline na UI.
   - Sobrescrita usa `ext_openssh_rename` (`posix-rename@openssh.com`) com fallback `mv -f --`.
   - Códigos SFTP v3 (`2`, `3`, `4`, `8`) traduzidos em português por `formatSftpError`.
+  - `SftpBrowser` ignora abas OpenSSH nativo (`usesPty`), verifica estado live antes de listar/consultar `cwd`, remove prefixo bruto de IPC (`cleanIpcError`), sincroniza status `closed` se o canal SSH cair, e `MonitorService` para automaticamente após 2 falhas em equipamentos não-Linux (MikroTik/switch/OLT).
 - **Protocolos (13):** `local`, `ssh` (`ssh2` BoringSSL-safe + `keyboard-interactive` + OpenSSH nativo, Jump Host, X11), `scp`, `mosh`, `telnet`, `rlogin`, `rsh`, `rdp`, `vnc`, `xdmcp`, `ftp`/`ftps`, `serial`, `web`.
 - **Modos de interface:** `dark` / `light` / `system`, `comfortable` / `compact`, `single` / `split-v` / `split-h` / `grid-4`, `MultiExec`, Modo Foco (`F11` com botão inline na TabBar, zero sobreposição), **65 temas** (57 ParksNM + 8 TermX/Extras) em modo **Unificado** ou **Separado** (UI ≠ Terminal).
 
