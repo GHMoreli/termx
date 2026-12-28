@@ -103,7 +103,7 @@ function StartView({ paneIndex }: { paneIndex: number }) {
   const recent = sessions.slice(0, 8);
 
   return (
-    <div className="flex h-full items-start justify-center overflow-y-auto bg-canvas px-6 py-8 md:px-10">
+    <div className="flex h-full items-start justify-center overflow-y-auto bg-canvas termx-canvas-pattern px-6 py-8 md:px-10">
       <div className="w-full max-w-3xl space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border-subtle pb-4">
           <div>

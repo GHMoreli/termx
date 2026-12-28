@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { DEVICE_TYPE_META, ENV_META } from '../../utils/credential-meta';
-import { APP_THEMES } from '../../utils/theme-catalog';
+import { APP_THEMES, THEME_CATEGORY_LABELS } from '../../utils/theme-catalog';
 
 export function QuickSearchModal() {
   const {
@@ -78,7 +78,11 @@ export function QuickSearchModal() {
             t.label.toLowerCase().includes(q) ||
             t.id.toLowerCase().includes(q) ||
             t.tagline.toLowerCase().includes(q) ||
-            t.source.toLowerCase().includes(q)
+            t.source.toLowerCase().includes(q) ||
+            t.chrome.toLowerCase().includes(q) ||
+            t.radius.toLowerCase().includes(q) ||
+            t.canvas.toLowerCase().includes(q) ||
+            THEME_CATEGORY_LABELS[t.category].toLowerCase().includes(q)
         ).slice(0, 8)
       : [];
     return { sessMatches, shellMatches, commands, themeMatches };

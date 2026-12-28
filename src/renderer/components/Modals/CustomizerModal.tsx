@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  Copy,
   HardDriveDownload,
   Link2,
   MonitorUp,
@@ -37,6 +38,7 @@ import {
   ACCENT_PRESETS,
   APP_THEMES,
   DEFAULT_CUSTOM_ACCENT,
+  exportThemeCssSnippet,
   findAppTheme,
   resolveUiThemePreset,
   THEME_CATEGORY_LABELS,
@@ -105,19 +107,18 @@ export function CustomizerModal() {
         t.id.toLowerCase().includes(q) ||
         t.tagline.toLowerCase().includes(q) ||
         t.source.toLowerCase().includes(q) ||
+        t.chrome.toLowerCase().includes(q) ||
+        t.radius.toLowerCase().includes(q) ||
+        t.canvas.toLowerCase().includes(q) ||
         THEME_CATEGORY_LABELS[t.category].toLowerCase().includes(q)
       );
     });
   }, [themeQuery, categoryFilter, modeFilter]);
 
   const categoryCounts = useMemo(() => {
-    const map: Record<ThemeCategory, number> = {
-      signature: 0,
-      termx: 0,
-      classic: 0,
-      editorial: 0,
-      instrument: 0
-    };
+    const map = Object.fromEntries(
+      THEME_CATEGORY_ORDER.map((cat) => [cat, 0])
+    ) as Record<ThemeCategory, number>;
     for (const t of APP_THEMES) map[t.category]++;
     return map;
   }, []);
@@ -220,35 +221,57 @@ export function CustomizerModal() {
 
                 {/* Live Dual Preview */}
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <button
-                    type="button"
+                  <div
                     onClick={() => {
                       if (linkMode === 'separate') setSeparateTarget('ui');
                     }}
-                    className={`flex items-center justify-between gap-2 rounded-[5px] border px-2.5 py-2 text-left transition-colors ${
+                    className={`flex cursor-pointer flex-col justify-between gap-1.5 rounded-[5px] border px-2.5 py-2 text-left transition-colors ${
                       linkMode === 'separate' && separateTarget === 'ui'
                         ? 'border-accent bg-accent-subtle'
                         : 'border-border-subtle bg-surface'
                     }`}
                   >
-                    <div className="min-w-0">
-                      <div className="text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
                         Interface (UI)
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="copy-theme-css"
+                        title="Copiar snippet CSS do contrato universal"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void navigator.clipboard
+                            .writeText(exportThemeCssSnippet(activeUiPreset))
+                            .then(() => addToast('success', 'Tokens CSS copiados'))
+                            .catch(() => addToast('error', 'Não foi possível copiar os tokens CSS'));
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-[4px] border border-border-default bg-elevated px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap text-fg-secondary hover:bg-hover hover:text-fg-primary"
+                      >
+                        <Copy className="h-2.5 w-2.5" />
+                        <span>Copiar CSS</span>
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="truncate text-[12px] font-medium text-fg-primary">
+                          {activeUiPreset.label}
+                        </div>
+                        <div className="truncate font-mono text-[9px] text-fg-muted">
+                          {activeUiPreset.chrome} · {activeUiPreset.radius} · {activeUiPreset.canvas}
+                        </div>
                       </div>
-                      <div className="truncate text-[12px] font-medium text-fg-primary">
-                        {activeUiPreset.label}
+                      <div className="flex shrink-0 gap-1">
+                        {activeUiPreset.swatches.slice(0, 4).map((hex, i) => (
+                          <span
+                            key={i}
+                            className="h-3.5 w-3.5 rounded-[3px] border border-border-default"
+                            style={{ backgroundColor: hex }}
+                          />
+                        ))}
                       </div>
                     </div>
-                    <div className="flex shrink-0 gap-1">
-                      {activeUiPreset.swatches.slice(0, 4).map((hex, i) => (
-                        <span
-                          key={i}
-                          className="h-3.5 w-3.5 rounded-[3px] border border-border-default"
-                          style={{ backgroundColor: hex }}
-                        />
-                      ))}
-                    </div>
-                  </button>
+                  </div>
 
                   <div
                     onClick={() => {
@@ -346,7 +369,7 @@ export function CustomizerModal() {
                       data-testid="theme-search"
                       value={themeQuery}
                       onChange={(e) => setThemeQuery(e.target.value)}
-                      placeholder={`Buscar entre ${APP_THEMES.length} temas (ParksNM, Nord, Dracula, OLT...)`}
+                      placeholder={`Buscar entre ${APP_THEMES.length} temas (TurboX, ParksNM, Nord, Dracula, blueprint...)`}
                       className="surface-input pl-8"
                     />
                   </div>
@@ -486,8 +509,11 @@ export function CustomizerModal() {
                             ))}
                           </div>
                           <span className="shrink-0 text-[9px] text-fg-muted">
-                            {preset.source === 'parksnm' ? 'ParksNM' : 'TermX'}
+                            {preset.badge || (preset.source === 'parksnm' ? 'ParksNM' : 'TermX')}
                           </span>
+                        </div>
+                        <div className="truncate font-mono text-[9px] text-fg-muted">
+                          {preset.chrome}/{preset.radius}/{preset.canvas}
                         </div>
                       </button>
                     );
@@ -796,10 +822,14 @@ export function CustomizerModal() {
                             className="surface-input w-40 py-0.5 text-[11px]"
                           >
                             <option value="auto">Seguir tema padrão</option>
-                            {APP_THEMES.map((t) => (
-                              <option key={t.id} value={t.id}>
-                                {t.label}
-                              </option>
+                            {THEME_CATEGORY_ORDER.map((cat) => (
+                              <optgroup key={cat} label={THEME_CATEGORY_LABELS[cat]}>
+                                {APP_THEMES.filter((t) => t.category === cat).map((t) => (
+                                  <option key={t.id} value={t.id}>
+                                    {t.label}
+                                  </option>
+                                ))}
+                              </optgroup>
                             ))}
                           </select>
                         </div>

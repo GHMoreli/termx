@@ -44,7 +44,7 @@ flowchart LR
   - Códigos SFTP v3 (`2`, `3`, `4`, `8`) traduzidos em português por `formatSftpError`.
   - `SftpBrowser` ignora abas OpenSSH nativo (`usesPty`), verifica estado live antes de listar/consultar `cwd`, remove prefixo bruto de IPC (`cleanIpcError`), sincroniza status `closed` se o canal SSH cair, exibe painel informativo calmo (`"Equipamento CLI sem subsistema SFTP/POSIX"`) com `"Voltar para Sessões"` / `"Tentar novamente"` em dispositivos não-SFTP (`unsupportedIds`), e `MonitorService` para automaticamente após 2 falhas em equipamentos não-Linux (MikroTik/switch/OLT).
 - **Protocolos (13):** `local`, `ssh` (`ssh2` BoringSSL-safe + `keyboard-interactive` + OpenSSH nativo, Jump Host, X11), `scp`, `mosh`, `telnet`, `rlogin`, `rsh`, `rdp`, `vnc`, `xdmcp`, `ftp`/`ftps`, `serial`, `web`.
-- **Modos de interface:** `dark` / `light` / `system`, `comfortable` / `compact`, `single` / `split-v` / `split-h` / `grid-4`, `MultiExec`, Modo Foco (`F11` com botão inline na TabBar, zero sobreposição), **65 temas** (57 ParksNM + 8 TermX/Extras) em modo **Unificado** ou **Separado** (UI ≠ Terminal).
+- **Modos de interface:** `dark` / `light` / `system`, `comfortable` / `compact`, `single` / `split-v` / `split-h` / `grid-4`, `MultiExec`, Modo Foco (`F11` com botão inline na TabBar, zero sobreposição), **249 temas** (244 oficiais ParksNM v4.0.0 + 5 TermX) com tokens estruturais (`chrome`/`radius`/`canvas`) em modo **Unificado** ou **Separado** (UI ≠ Terminal).
 
 ## 3. Componentes e Tokens Ativos
 
@@ -53,7 +53,7 @@ flowchart LR
 - **Syntax Highlighting ISP/NOC (Universal & Coerente com o Tema):** `src/renderer/utils/syntax-dictionary.ts` e `src/renderer/utils/syntax-highlighter.ts` (7 categorias TrueColor adaptadas automaticamente ao tema ativo via contraste WCAG, perfis `Universal`/`Rede/OLT`/`MikroTik`/`Logs`/`Unix`/`Off`, migração automática única do legado `syslog` → `universal`, recolorização instantânea do buffer no `TerminalPane` via `\x1b[2J\x1b[3J\x1b[H` + `term.refresh` compatível com WebGL e coalescência anti-quebra de pacote, palavras personalizadas no `CustomizerModal`).
 - **Terminal WebGL, Unicode 11, Nerd Font & Detecção Automática:** `TerminalPane` carrega `@xterm/addon-unicode11` (`activeVersion = '11'`) e `@xterm/addon-webgl` (com fallback DOM em `onContextLoss`), fonte padrão `CaskaydiaMono NF`, e `src/renderer/utils/cli-detector.ts` detecta fabricante/perfil (`huawei`, `mikrotik`, `datacom`, `olt`, `cisco`, `juniper`, `linux`, `windows`) por sessão ou texto CLI ao vivo (sem ANSI), aplicando perfil de syntax e tema por vendor (configurável em `CustomizerModal`) com badge `Auto · <Vendor>`.
 - **Métricas visuais:** `src/renderer/components/Workspace/RemoteMetricsStrip.tsx` (barras CPU/RAM/Disco + sparkline SVG RX/TX).
-- **Catálogo de 65 temas (ParksNM + TermX):** `src/renderer/utils/theme-catalog.ts` e `src/renderer/utils/terminal-themes.ts` (modo Unificado/Separado em `CustomizerModal`, `TitleBar`, `StatusBar` e `QuickSearchModal`).
+- **Catálogo de 249 temas (ParksNM v4.0.0 + TermX):** `src/renderer/utils/theme-catalog-data.ts` (249 tuplas compactas 1:1 com `CATALOGO_TEMAS_COMPLETO.md` + 5 exclusivas TermX), `src/renderer/utils/theme-catalog.ts` (motor determinístico com 6 cores + `chrome`/`radius`/`canvas`, paletas ANSI icônicas/harmonizadas WCAG, `exportThemeCssSnippet`, anti-flicker 2-RAF) e `src/renderer/utils/terminal-themes.ts`; padrões `.termx-canvas-pattern` em `globals.css` / `StartView`; modo Unificado/Separado, cópia de tokens CSS e busca por perfil estrutural em `CustomizerModal` e `QuickSearchModal`.
 - **Temas xterm:** `src/renderer/utils/terminal-themes.ts`.
 - **Quick Connect multi-protocolo:** `src/renderer/utils/quick-connect.ts`.
 
@@ -69,6 +69,6 @@ flowchart LR
 - [x] Syntax highlighting ISP/NOC (`*down`, `up(s)`, `Eth-Trunk`, `XGE`, `100GE`, `Vlanif`, `OLT`/`ONU`/`ONT`, `dBm`) + alternador 1-clique no `TerminalPane`
 - [x] Auditoria CDP zero-overlap em `1420x900` e `960x620` (Dark e Light, `0` erros de console)
 - [x] Modo Foco (`F11`) com botão inline na TabBar sem sobrepor abas/toolbar (`FOCUS_MODE_CHECK` `overlaps: []`)
-- [x] Catálogo de 65 temas (57 ParksNM + 8 TermX) com modo Unificado (`Parks_Atelier` `#e8833a`) e Separado (`Nord` UI + `Dracula` Terminal) validados via Vitest e CDP
+- [x] Catálogo oficial de 249 temas (244 ParksNM v4.0.0 + 5 TermX) com contrato universal de tokens (`chrome`/`radius`/`canvas`), `TurboX_Dark`, `Parks_Atelier`, modo Separado (`Nord` UI + `Dracula` Term), `Copiar CSS` e padrões de canvas validados via Vitest e CDP
 - [x] Dicionário Universal de Cores (MikroTik, Huawei, Datacom, Cisco, Juniper, OLTs Parks/ZTE/FiberHome, Unix, Logs) em TrueColor coerente com o tema ativo + 7 categorias + regras customizadas validadas via Vitest e CDP
 - [x] Renderização `@xterm/addon-webgl` (com fix `loadCell` no recolor) + `@xterm/addon-unicode11` + fonte `CaskaydiaMono NF` + detecção automática de CLI/perfil/tema por fabricante (`cli-detector.ts`) + painel informativo calmo para dispositivos sem SFTP (`SftpBrowser.tsx`) validados via Vitest (`15/15`, `62/62`) e CDP (`CONSOLE_ERRORS=0`)

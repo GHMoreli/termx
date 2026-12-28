@@ -6,6 +6,7 @@ import { VaultStore } from '../src/main/services/vault-store';
 import { parseQuickConnect } from '../src/renderer/utils/quick-connect';
 import {
   APP_THEMES,
+  exportThemeCssSnippet,
   findAppTheme,
   normalizeThemeId,
   resolveUiThemePreset
@@ -131,14 +132,17 @@ describe('resolveTerminalTheme', () => {
   });
 });
 
-describe('65-theme catalog (ParksNM + TermX) and Unified/Separated modes', () => {
-  it('registers >= 60 unique themes including all signature ParksNM themes with valid hex colors', () => {
-    expect(APP_THEMES.length).toBeGreaterThanOrEqual(60);
-    expect(APP_THEMES.length).toBe(65);
+describe('249-theme catalog (ParksNM v4.0.0 + TermX) and Unified/Separated modes', () => {
+  it('registers 249 unique themes with valid hex colors and structural tokens', () => {
+    expect(APP_THEMES.length).toBe(249);
     const ids = new Set(APP_THEMES.map((t) => t.id));
     expect(ids.size).toBe(APP_THEMES.length);
+    const lowerIds = new Set(APP_THEMES.map((t) => t.id.toLowerCase()));
+    expect(lowerIds.size).toBe(APP_THEMES.length);
 
     const requiredIds = [
+      'TurboX_Dark',
+      'TurboX_Light',
       'Parks_Atelier',
       'NOC_Carbon',
       'Oceano_Optico',
@@ -156,22 +160,47 @@ describe('65-theme catalog (ParksNM + TermX) and Unified/Separated modes', () =>
       'One_Dark',
       'Solarized_Dark',
       'Solarized_Light',
+      'SynthWave_84',
+      'Cyberpunk_2077',
+      'Alucard_Vampirico',
+      'Herbarium_Botanica',
+      'Kintsugi_Light',
       'termx-dark',
       'termx-light',
       'moba-classic',
-      'synthwave-84'
+      'vitesse-dark',
+      'vitesse-light'
     ];
     for (const rid of requiredIds) {
       expect(ids.has(rid), `Missing theme ${rid}`).toBe(true);
     }
 
+    const validChromes = new Set(['precision', 'bevel', 'terminal', 'editorial']);
+    const validRadii = new Set(['sharp', 'crisp', 'balanced', 'soft']);
+    const validCanvases = new Set(['dots', 'grid', 'blueprint', 'crosshair', 'scanlines', 'paper', 'bevel']);
+
     for (const t of APP_THEMES) {
       expect(t.ui['--bg-canvas']).toMatch(/^#[0-9a-fA-F]{6}$/);
       expect(t.ui['--bg-surface']).toMatch(/^#[0-9a-fA-F]{6}$/);
+      expect(t.ui['--border-default']).toMatch(/^#[0-9a-fA-F]{6}$/);
+      expect(t.ui['--text-primary']).toMatch(/^#[0-9a-fA-F]{6}$/);
       expect(t.ui['--accent']).toMatch(/^#[0-9a-fA-F]{6}$/);
+      expect(t.ui['--accent-2']).toMatch(/^#[0-9a-fA-F]{6}$/);
       expect(t.terminal.background).toMatch(/^#[0-9a-fA-F]{6}$/);
       expect(t.terminal.foreground).toMatch(/^#[0-9a-fA-F]{6}$/);
+      expect(validChromes.has(t.chrome), `Invalid chrome on ${t.id}`).toBe(true);
+      expect(validRadii.has(t.radius), `Invalid radius on ${t.id}`).toBe(true);
+      expect(validCanvases.has(t.canvas), `Invalid canvas on ${t.id}`).toBe(true);
+      expect(t.ui['--radius-md']).toMatch(/^\d+px$/);
     }
+
+    const turboX = findAppTheme('TurboX_Dark');
+    expect(turboX).toBeDefined();
+    const snippet = exportThemeCssSnippet(turboX!);
+    expect(snippet).toContain('--bg-canvas: #090b10');
+    expect(snippet).toContain('--accent-1: #ff6a00');
+    expect(snippet).toContain('--accent-2: #00d4ff');
+    expect(snippet).toContain('--radius-md: 4px');
   });
 
   it('normalizes legacy aliases and resolves separated UI vs Terminal themes', () => {
@@ -179,7 +208,12 @@ describe('65-theme catalog (ParksNM + TermX) and Unified/Separated modes', () =>
     expect(normalizeThemeId('dracula')).toBe('Dracula');
     expect(normalizeThemeId('one-dark')).toBe('One_Dark');
     expect(normalizeThemeId('solarized-dark')).toBe('Solarized_Dark');
+    expect(normalizeThemeId('solarized-light')).toBe('Solarized_Light');
+    expect(normalizeThemeId('synthwave-84')).toBe('SynthWave_84');
+    expect(normalizeThemeId('palenight')).toBe('Palenight');
+    expect(normalizeThemeId('horizon-dark')).toBe('Horizon_Dark');
     expect(findAppTheme('nord')?.id).toBe('Nord');
+    expect(findAppTheme('turbox_dark')?.id).toBe('TurboX_Dark');
 
     // Separate mode: UI in Nord, Terminal in Dracula
     const uiPreset = resolveUiThemePreset('Nord', 'dark', false);
